@@ -122,3 +122,9 @@ prometheus_data/
 secrets/
 *.pem
 *.key
+
+# =========================
+# Education
+# =========================
+RAG_roadmap.md
+architecture-notes.md

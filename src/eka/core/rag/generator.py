@@ -8,7 +8,7 @@ from collections.abc import AsyncGenerator
 import requests
 
 from eka.config import get_settings
-from eka.core.rag.retriever import RetrievedChunk
+from eka.core.rag.retriever import RetrievedChunk, prepare_generation_context
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -53,7 +53,10 @@ class OpenAIGenerator:
     def _format_context(self, chunks: list[RetrievedChunk]) -> str:
         if not chunks:
             return "Контекст не найден."
-        return "\n\n".join(f"[Фрагмент {i}]\n{chunk.text}" for i, chunk in enumerate(chunks, 1))
+
+        context_str, _ = prepare_generation_context(chunks)
+
+        return context_str if context_str else "Контекст не найден."
 
     def _build_payload(
         self, query: str, chunks: list[RetrievedChunk], stream: bool = False

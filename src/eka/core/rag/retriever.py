@@ -33,6 +33,7 @@ class RetrievedChunk:
     text: str
     score: float
     metadata: dict = field(default_factory=dict)
+    parent_text: str | None = None
 
 
 class HybridRetriever:
@@ -127,6 +128,7 @@ class HybridRetriever:
                     text=payload.get("text", ""),
                     score=point.score,
                     metadata=payload,
+                    parent_text=payload.get("parent_text"),
                 )
             )
         return chunks
@@ -200,3 +202,56 @@ class HybridRetriever:
             result.append(point)
 
         return result
+
+
+def prepare_generation_context(
+    chunks: list[RetrievedChunk],
+    max_context_length: int = 4000,
+) -> tuple[str, list[RetrievedChunk]]:
+    """
+    Подготавливает контекст для LLM:
+    1. Дедуплицирует чанки по parent_id (из metadata).
+    2. Использует parent_text для контекста, если он есть, иначе text.
+    3. Ограничивает итоговый размер сформированного контекста по символам.
+
+    Возвращает:
+    - context_str: строка контекста для LLM
+    - unique_chunks: список уникальных чанков для отображения источников
+    """
+    seen_parents: set[str] = set()
+    unique_chunks: list[RetrievedChunk] = []
+    context_parts: list[str] = []
+    current_length = 0
+
+    for chunk in chunks:
+        parent_id = chunk.metadata.get("parent_id")
+
+        # 1. Дедупликация по parent_id
+        if parent_id:
+            if parent_id in seen_parents:
+                # Если родитель уже был, просто добавляем чанк в источники (если его там нет)
+                if chunk not in unique_chunks:
+                    unique_chunks.append(chunk)
+                continue
+            seen_parents.add(parent_id)
+
+        # 2. Выбор текста для контекста
+        context_text = chunk.parent_text if chunk.parent_text else chunk.text
+
+        # 3. Проверка лимита по длине уже отформатированной строки
+        formatted_part = f"[Фрагмент {len(context_parts) + 1}]\n{context_text}"
+        separator = "\n\n" if context_parts else ""
+        addition_length = len(separator) + len(formatted_part)
+        if current_length + addition_length > max_context_length:
+            break
+
+        # 4. Добавляем в контекст и источники
+        context_parts.append(formatted_part)
+        current_length += addition_length
+        unique_chunks.append(chunk)
+
+    if not context_parts:
+        return "", unique_chunks
+
+    context_str = "\n\n".join(context_parts)
+    return context_str, unique_chunks
