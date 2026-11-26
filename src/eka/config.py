@@ -101,7 +101,7 @@ class Settings(BaseSettings):
     JWT_ALG: str = "RS256"
     JWT_PRIVATE_KEY_PATH: Path = Path(BASE_DIR / "keys/private.pem")
     JWT_PUBLIC_KEY_PATH: Path = Path(BASE_DIR / "keys/public.pem")
-    ACCESS_TOKEN_EXPIRE_SECONDS: int = 15 * 60
+    ACCESS_TOKEN_EXPIRE_SECONDS: int = Field(default=900, gt=0)
     REFRESH_TOKEN_EXPIRE_SECONDS: int = 7 * 24 * 60 * 60  # 7 дней
 
     @property

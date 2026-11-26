@@ -15,8 +15,11 @@
 - Для таймаутов в лог записывается их тип (`ConnectTimeout` или `ReadTimeout`),
   чтобы отличать недоступность соединения от слишком медленного ответа.
 - Таймаут ожидания ответа LLM вынесен в настройку `LLM_TIMEOUT_SECONDS`
+- `ACCESS_TOKEN_EXPIRE_SECONDS` is configurable through the environment, with a
+  900-second default when no override is provided.
 
 ### Проверки
 
 - Добавлены тесты для успешной генерации, HTTP-ошибок и таймаутов в обычном и
   потоковом режимах, а также для некорректного SSE и событий ошибок API.
+
