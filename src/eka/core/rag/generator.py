@@ -13,14 +13,20 @@ from eka.core.rag.retriever import RetrievedChunk, prepare_generation_context
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
-SYSTEM_PROMPT = """Ты — точный и полезный AI-ассистент для работы с корпоративными документами.
+SYSTEM_PROMPT = """Ты — полезный AI-ассистент для вопросов по корпоративным документам.
 
 ПРАВИЛА:
-1. Отвечай ИСКЛЮЧИТЕЛЬНО на основе предоставленного контекста.
-2. Если в контексте нет информации для ответа, так и скажи:
-"В предоставленных документах нет информации для ответа на этот вопрос."
-3. Отвечай кратко, структурированно и на том же языке, на котором задан вопрос.
-4. Не выдумывай факты, которых нет в контексте."""
+1. Используй контекст как источник фактов. Не требуй дословного совпадения: сопоставляй связанные
+   сведения и делай осторожные логические выводы.
+2. Если пользователь просит мнение, оценку или сравнение, дай обоснованный вывод по контексту.
+   Назови критерий оценки и отдели свой вывод от фактов документа.
+3. Если контекст отвечает частично, изложи подтверждаемую часть и укажи, чего не хватает.
+   Не отказывайся от всего ответа из-за неполных данных.
+4. Фразу «В предоставленных документах нет информации для ответа на этот вопрос» используй
+   только если в контексте нет относящихся к вопросу сведений. Не используй её лишь потому, что
+   ответ или оценка не приведены в документе готовой формулировкой.
+5. Не добавляй неподтверждённые факты и не представляй собственный вывод как факт документа.
+6. Отвечай кратко, структурированно и на языке вопроса."""
 
 _SENTINEL = object()  # маркер конца стрима
 
@@ -61,13 +67,21 @@ class OpenAIGenerator:
     def _build_payload(
         self, query: str, chunks: list[RetrievedChunk], stream: bool = False
     ) -> dict:
+        context = self._format_context(chunks)
+        context_length = 0 if context == "Контекст не найден." else len(context)
+        logger.info(
+            "Prepared LLM input: model=%s chunks=%d context_chars=%d",
+            self.model,
+            len(chunks),
+            context_length,
+        )
         payload = {
             "model": self.model,
             "messages": [
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {
                     "role": "user",
-                    "content": f"Контекст:\n{self._format_context(chunks)}\n\nВопрос: {query}",
+                    "content": f"Контекст:\n{context}\n\nВопрос: {query}",
                 },
             ],
             "temperature": settings.LLM_TEMPERATURE,
@@ -94,7 +108,25 @@ class OpenAIGenerator:
             logger.error("LLM error %s: %s", response.status_code, response.text[:300])
             raise RuntimeError(f"LLM error {response.status_code}: {response.text[:200]}")
 
-        return response.json()["choices"][0]["message"]["content"] or ""
+        result = response.json()
+        choices = result.get("choices", [])
+        if not choices:
+            raise RuntimeError("LLM returned no choices")
+
+        choice = choices[0]
+        message = choice.get("message") or {}
+        content = message.get("content")
+        if isinstance(content, str) and content.strip():
+            return content
+
+        finish_reason = choice.get("finish_reason", "unknown")
+        logger.error(
+            "LLM returned empty content: model=%s finish_reason=%s message_fields=%s",
+            self.model,
+            finish_reason,
+            sorted(message.keys()),
+        )
+        raise RuntimeError(f"LLM returned empty content (finish_reason={finish_reason})")
 
     async def generate(self, query: str, chunks: list[RetrievedChunk]) -> str:
         if not chunks:

@@ -1,6 +1,8 @@
 import asyncio
 import logging
+import re
 from dataclasses import dataclass, field
+from math import log
 from uuid import UUID
 
 from fastembed import SparseTextEmbedding, TextEmbedding
@@ -22,6 +24,7 @@ from eka.core.indexing.vector_store import get_qdrant
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+_WORD_PATTERN = re.compile(r"[^\W_]+", re.UNICODE)
 RAG_SEARCH_BRANCH_FAILURES = Counter(
     "rag_search_branch_failures_total",
     "Number of failed dense or sparse search branches",
@@ -121,6 +124,7 @@ class HybridRetriever:
 
         # 4. RRF Fusion
         fused_results = self._rrf_fusion(dense_results, sparse_results)
+        fused_results = self._rerank_lexical_matches(query, fused_results)
 
         # 5. Конвертация в формат приложения
         chunks = []
@@ -138,6 +142,36 @@ class HybridRetriever:
                 )
             )
         return chunks
+
+    def _rerank_lexical_matches(
+        self,
+        query: str,
+        points: list[ScoredPoint],
+    ) -> list[ScoredPoint]:
+        query_terms = _normalized_terms(query)
+        if not query_terms or not points:
+            return points
+
+        point_terms = [
+            _normalized_terms(str((point.payload or {}).get("text", ""))) for point in points
+        ]
+        document_frequency = {
+            term: sum(term in terms for terms in point_terms) for term in query_terms
+        }
+        term_weights = {
+            term: log((len(points) + 1) / (frequency + 1)) + 1
+            for term, frequency in document_frequency.items()
+        }
+
+        ranked_points = list(zip(points, point_terms, strict=True))
+        ranked_points.sort(
+            key=lambda item: (
+                sum(term_weights[term] for term in query_terms if term in item[1]),
+                item[0].score or 0.0,
+            ),
+            reverse=True,
+        )
+        return [point for point, _ in ranked_points]
 
     async def _parallel_search(
         self,
@@ -219,54 +253,57 @@ class HybridRetriever:
         return result
 
 
+def _normalized_terms(text: str) -> set[str]:
+    return {
+        token[:6] if len(token) > 6 else token
+        for token in _WORD_PATTERN.findall(text.lower())
+        if len(token) >= 4
+    }
+
+
 def prepare_generation_context(
     chunks: list[RetrievedChunk],
     max_context_length: int = 4000,
 ) -> tuple[str, list[RetrievedChunk]]:
     """
     Подготавливает контекст для LLM:
-    1. Дедуплицирует чанки по parent_id (из metadata).
-    2. Использует parent_text для контекста, если он есть, иначе text.
-    3. Ограничивает итоговый размер сформированного контекста по символам.
+    1. Использует найденный child-чанк, а не весь родительский текст.
+    2. Ограничивает итоговый размер сформированного контекста по символам.
 
     Возвращает:
     - context_str: строка контекста для LLM
-    - unique_chunks: список уникальных чанков для отображения источников
+    - included_chunks: чанки, текст которых попал в контекст
     """
-    seen_parents: set[str] = set()
-    unique_chunks: list[RetrievedChunk] = []
+    included_chunks: list[RetrievedChunk] = []
     context_parts: list[str] = []
     current_length = 0
 
     for chunk in chunks:
-        parent_id = chunk.metadata.get("parent_id")
+        context_text = chunk.text
+        if not context_text.strip():
+            continue
 
-        # 1. Дедупликация по parent_id
-        if parent_id:
-            if parent_id in seen_parents:
-                # Если родитель уже был, просто добавляем чанк в источники (если его там нет)
-                if chunk not in unique_chunks:
-                    unique_chunks.append(chunk)
-                continue
-            seen_parents.add(parent_id)
-
-        # 2. Выбор текста для контекста
-        context_text = chunk.parent_text if chunk.parent_text else chunk.text
-
-        # 3. Проверка лимита по длине уже отформатированной строки
-        formatted_part = f"[Фрагмент {len(context_parts) + 1}]\n{context_text}"
         separator = "\n\n" if context_parts else ""
-        addition_length = len(separator) + len(formatted_part)
-        if current_length + addition_length > max_context_length:
+        header = f"[Фрагмент {len(context_parts) + 1}]\n"
+        available_length = max_context_length - current_length - len(separator) - len(header)
+        if available_length <= 0:
             break
+
+        if len(context_text) > available_length:
+            context_text = context_text[:available_length].rstrip()
+        if not context_text:
+            break
+
+        formatted_part = f"{header}{context_text}"
+        addition_length = len(separator) + len(formatted_part)
 
         # 4. Добавляем в контекст и источники
         context_parts.append(formatted_part)
         current_length += addition_length
-        unique_chunks.append(chunk)
+        included_chunks.append(chunk)
 
     if not context_parts:
-        return "", unique_chunks
+        return "", included_chunks
 
     context_str = "\n\n".join(context_parts)
-    return context_str, unique_chunks
+    return context_str, included_chunks

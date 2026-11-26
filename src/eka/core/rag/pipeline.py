@@ -27,6 +27,7 @@ class RAGQueryPipeline:
     async def chat(self, query: str, tenant_id: UUID) -> str:
         """Полный RAG: поиск → генерация ответа."""
         chunks = await self.search(query, tenant_id)
+        logger.info("RAG retrieval returned %d chunks for tenant %s", len(chunks), tenant_id)
         return await self.generator.generate(query, chunks)
 
     async def chat_stream(self, query: str, tenant_id: UUID) -> AsyncGenerator[str, None]:

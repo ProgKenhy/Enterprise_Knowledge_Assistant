@@ -94,8 +94,8 @@ async def test_generate_calls_api_with_correct_payload(generator, mock_chunks):
 
 
 @pytest.mark.asyncio
-async def test_generate_system_prompt_restricts_hallucinations(generator, mock_chunks):
-    """System prompt должен требовать отвечать ТОЛЬКО по контексту."""
+async def test_generate_system_prompt_allows_grounded_assessments(generator, mock_chunks):
+    """System prompt должен разрешать обоснованные выводы и ограничивать неподтверждённые факты."""
     mock_response = MagicMock()
     mock_response.status_code = 200
     mock_response.json.return_value = {"choices": [{"message": {"content": "Ответ"}}]}
@@ -109,7 +109,9 @@ async def test_generate_system_prompt_restricts_hallucinations(generator, mock_c
         system_message = payload["messages"][0]["content"]
 
         # Проверяем, что system prompt содержит ограничения
-        assert "ИСКЛЮЧИТЕЛЬНО" in system_message or "только" in system_message.lower()
+        assert "обоснованный вывод" in system_message
+        assert "только если" in system_message.lower()
+        assert "не добавляй неподтверждённые факты" in system_message.lower()
         assert "контекст" in system_message.lower()
 
 
@@ -123,6 +125,20 @@ async def test_generate_handles_api_error(generator, mock_chunks):
     with patch("eka.core.rag.generator.requests.post", return_value=mock_response):
         answer = await generator.generate("Вопрос", mock_chunks)
         assert "Ошибка" in answer or "error" in answer.lower()
+
+
+@pytest.mark.asyncio
+async def test_generate_reports_empty_provider_content(generator, mock_chunks):
+    mock_response = MagicMock()
+    mock_response.status_code = 200
+    mock_response.json.return_value = {
+        "choices": [{"message": {"content": None}, "finish_reason": "stop"}]
+    }
+
+    with patch("eka.core.rag.generator.requests.post", return_value=mock_response):
+        answer = await generator.generate("Вопрос", mock_chunks)
+
+    assert "LLM returned empty content" in answer
 
 
 # ==============================================================================

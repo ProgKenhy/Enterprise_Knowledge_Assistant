@@ -164,7 +164,7 @@ async def test_parallel_search_raises_when_both_branches_fail(retriever, mock_qd
 
 
 @pytest.mark.asyncio
-async def test_retriever_passes_parent_text_to_generator_context(retriever, mock_qdrant):
+async def test_retriever_passes_child_text_to_generator_context(retriever, mock_qdrant):
     tenant_id = uuid.uuid4()
     document_id = uuid.uuid4()
     point = ScoredPoint(
@@ -193,13 +193,54 @@ async def test_retriever_passes_parent_text_to_generator_context(retriever, mock
 
     context = generator._format_context(chunks)
 
-    assert "Полный родительский контекст" in context
-    assert "Краткий child-чанк для поиска" not in context
+    assert "Краткий child-чанк для поиска" in context
+    assert "Полный родительский контекст" not in context
 
 
-def test_prepare_generation_context_uses_parent_text(retriever):
+@pytest.mark.asyncio
+async def test_retriever_promotes_exact_query_terms_before_context_truncation(
+    retriever, mock_qdrant
+):
+    tenant_id = uuid.uuid4()
+    unrelated = ScoredPoint(
+        id="unrelated",
+        version=1,
+        score=0.9,
+        payload={
+            "document_id": str(uuid.uuid4()),
+            "tenant_id": str(tenant_id),
+            "text": "Обычный выход на смену и набор сотрудников.",
+        },
+    )
+    relevant = ScoredPoint(
+        id="relevant",
+        version=1,
+        score=0.4,
+        payload={
+            "document_id": str(uuid.uuid4()),
+            "tenant_id": str(tenant_id),
+            "text": "Эвакуация раненого в ближайшее укрытие.",
+        },
+    )
+
+    async def query_points(**kwargs):
+        if kwargs["using"] == "dense":
+            return MagicMock(points=[unrelated, relevant])
+        return MagicMock(points=[unrelated])
+
+    mock_qdrant.query_points.side_effect = query_points
+
+    with patch("eka.core.rag.retriever.get_qdrant", return_value=mock_qdrant):
+        chunks = await retriever.retrieve("как проводить эвакуацию", tenant_id)
+
+    assert "Эвакуация раненого" in chunks[0].text
+    context, _ = prepare_generation_context(chunks)
+    assert "Эвакуация раненого" in context
+
+
+def test_prepare_generation_context_uses_retrieved_child_text(retriever):
     """
-    Если оба текста заданы, контекст должен содержать parent_text, а не text.
+    Контекст должен содержать найденный child-чанк, а не весь parent_text.
     """
     tenant_id = uuid.uuid4()
     chunks = [
@@ -207,24 +248,24 @@ def test_prepare_generation_context_uses_parent_text(retriever):
             chunk_id="child_1",
             document_id=uuid.uuid4(),
             tenant_id=tenant_id,
-            text="Краткий child-чанк для поиска",  # НЕ должен попасть в контекст
+            text="Краткий child-чанк для поиска",
             score=0.95,
             metadata={"parent_id": "parent_123"},
-            parent_text="Полный родительский контекст с подробным описанием.",  # ДОЛЖЕН попасть
+            parent_text="Полный родительский контекст с подробным описанием.",
         )
     ]
 
     context_str, unique_chunks = prepare_generation_context(chunks, max_context_length=4000)
 
-    assert "Полный родительский контекст" in context_str
-    assert "Краткий child-чанк для поиска" not in context_str
+    assert "Краткий child-чанк для поиска" in context_str
+    assert "Полный родительский контекст" not in context_str
     assert len(unique_chunks) == 1
 
 
-def test_prepare_generation_context_deduplicates_by_parent(retriever):
+def test_prepare_generation_context_keeps_distinct_children_of_same_parent(retriever):
     """
-    ТРЕБОВАНИЕ: Если несколько child-чанков одного parent попали в выдачу,
-    parent в контекст должен войти один раз, иначе контекст раздувается.
+    Разные найденные child-чанки одного parent могут содержать разные сведения,
+    поэтому оба добавляются, пока позволяет лимит контекста.
     """
     tenant_id = uuid.uuid4()
     doc_id = uuid.uuid4()
@@ -236,7 +277,7 @@ def test_prepare_generation_context_deduplicates_by_parent(retriever):
             text="Child 1",
             score=0.9,
             metadata={"parent_id": "parent_123"},
-            parent_text="Общий родительский текст",
+            parent_text="Родительский текст",
         ),
         RetrievedChunk(
             chunk_id="child_2",
@@ -245,15 +286,14 @@ def test_prepare_generation_context_deduplicates_by_parent(retriever):
             text="Child 2",
             score=0.85,
             metadata={"parent_id": "parent_123"},  # Тот же parent
-            parent_text="Общий родительский текст",
+            parent_text="Родительский текст",
         ),
     ]
 
     context_str, unique_chunks = prepare_generation_context(chunks, max_context_length=4000)
 
-    # Родительский текст встречается в контексте строго 1 раз
-    assert context_str.count("Общий родительский текст") == 1
-    # Но оба чанка остаются в списке источников для отображения пользователю
+    assert "Child 1" in context_str
+    assert "Child 2" in context_str
     assert len(unique_chunks) == 2
 
 
@@ -271,7 +311,7 @@ def test_prepare_generation_context_limits_size(retriever):
             chunk_id="1",
             document_id=doc_id,
             tenant_id=tenant_id,
-            text="Child 1",
+            text="A" * 3000,
             score=0.9,
             metadata={"parent_id": "p1"},
             parent_text=large_text,
@@ -280,23 +320,24 @@ def test_prepare_generation_context_limits_size(retriever):
             chunk_id="2",
             document_id=doc_id,
             tenant_id=tenant_id,
-            text="Child 2",
+            text="B" * 3000,
             score=0.8,
             metadata={"parent_id": "p2"},
             parent_text="B" * 3000,
         ),
     ]
 
-    # Лимит 3500 символов должен пропустить только первый чанк
+    # Второй child-чанк не помещается в оставшийся лимит.
     context_str, unique_chunks = prepare_generation_context(chunks, max_context_length=3500)
 
     assert "A" * 3000 in context_str
+    assert "B" * 100 in context_str
     assert "B" * 3000 not in context_str
     assert len(context_str) <= 3500
-    assert len(unique_chunks) == 1  # Второй чанк отсечён из-за лимита
+    assert len(unique_chunks) == 2
 
 
-def test_prepare_generation_context_rejects_oversized_first_chunk(retriever):
+def test_prepare_generation_context_ignores_oversized_parent_text(retriever):
     chunk = RetrievedChunk(
         chunk_id="1",
         document_id=uuid.uuid4(),
@@ -309,9 +350,28 @@ def test_prepare_generation_context_rejects_oversized_first_chunk(retriever):
 
     context_str, unique_chunks = prepare_generation_context([chunk], max_context_length=1000)
 
-    assert context_str == ""
+    assert "Короткий child" in context_str
+    assert "A" * 50 not in context_str
     assert len(context_str) <= 1000
-    assert unique_chunks == []
+    assert len(unique_chunks) == 1
+
+
+def test_prepare_generation_context_truncates_oversized_child(retriever):
+    chunk = RetrievedChunk(
+        chunk_id="1",
+        document_id=uuid.uuid4(),
+        tenant_id=uuid.uuid4(),
+        text="C" * 1500,
+        score=0.9,
+        metadata={"parent_id": "p1"},
+        parent_text="A" * 5000,
+    )
+
+    context_str, unique_chunks = prepare_generation_context([chunk], max_context_length=1000)
+
+    assert context_str.startswith("[Фрагмент 1]\n")
+    assert 0 < len(context_str) <= 1000
+    assert len(unique_chunks) == 1
 
 
 def test_prepare_generation_context_fallback_to_text(retriever):
