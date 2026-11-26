@@ -181,12 +181,8 @@ class OpenAIGenerator:
                 timeout=settings.LLM_TIMEOUT_SECONDS,
             )
             if response.status_code != 200:
-                logger.error(
-                    "LLM stream error %s: %s", response.status_code, response.text[:300]
-                )
-                raise LLMProviderError(
-                    f"LLM provider returned HTTP {response.status_code}"
-                )
+                logger.error("LLM stream error %s: %s", response.status_code, response.text[:300])
+                raise LLMProviderError(f"LLM provider returned HTTP {response.status_code}")
 
             for line in response.iter_lines():
                 if not line:
@@ -197,9 +193,7 @@ class OpenAIGenerator:
                 except UnicodeDecodeError as exc:
                     raise LLMProviderError("LLM provider sent invalid UTF-8 in SSE") from exc
 
-                if line_str.startswith(":") or line_str.startswith(
-                    ("event:", "id:", "retry:")
-                ):
+                if line_str.startswith(":") or line_str.startswith(("event:", "id:", "retry:")):
                     continue
                 if not line_str.startswith("data:"):
                     continue

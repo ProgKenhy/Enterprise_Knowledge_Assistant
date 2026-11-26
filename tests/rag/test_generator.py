@@ -160,7 +160,6 @@ async def test_generate_reports_empty_provider_content(generator, mock_chunks):
             await generator.generate("Вопрос", mock_chunks)
 
 
-
 # ==============================================================================
 # Тесты стриминга
 # ==============================================================================
@@ -187,9 +186,7 @@ async def test_generate_stream_yields_tokens(generator, mock_chunks):
         b"data: [DONE]",
     ]
 
-    with patch(
-        "eka.core.rag.generator.requests.post", return_value=mock_response
-    ) as mock_post:
+    with patch("eka.core.rag.generator.requests.post", return_value=mock_response) as mock_post:
         tokens = [token async for token in generator.generate_stream("Вопрос", mock_chunks)]
 
         assert len(tokens) == 2

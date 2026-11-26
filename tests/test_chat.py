@@ -66,9 +66,7 @@ async def test_chat_stream_endpoint_sse_format(client, user_headers):
     ("error", "status_code"),
     [(LLMProviderError("provider failed"), 502), (LLMProviderTimeoutError("timeout"), 504)],
 )
-async def test_chat_endpoint_maps_provider_errors(
-    client, user_headers, error, status_code
-):
+async def test_chat_endpoint_maps_provider_errors(client, user_headers, error, status_code):
     mock_pipeline = AsyncMock()
     mock_pipeline.chat.side_effect = error
     app.dependency_overrides[get_rag_pipeline] = lambda: mock_pipeline
@@ -90,9 +88,7 @@ async def test_chat_endpoint_maps_provider_errors(
         (LLMProviderTimeoutError("timeout"), "llm_timeout"),
     ],
 )
-async def test_chat_stream_emits_provider_error_event(
-    client, user_headers, error, error_code
-):
+async def test_chat_stream_emits_provider_error_event(client, user_headers, error, error_code):
     mock_pipeline = MagicMock()
 
     async def failing_stream(*args, **kwargs):
