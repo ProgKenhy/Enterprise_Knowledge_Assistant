@@ -1,8 +1,10 @@
+import json
 import logging
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 
+from eka.core.rag.generator import LLMProviderError, LLMProviderTimeoutError
 from eka.core.rag.pipeline import RAGQueryPipeline
 from eka.db.models import User
 from eka.deps import get_rag_pipeline, get_user_by_token
@@ -23,7 +25,20 @@ async def chat(
     """
     logger.info(f"Chat request from user {current_user.id}, tenant {current_user.tenant_id}")
 
-    answer = await pipeline.chat(query=query, tenant_id=current_user.tenant_id)
+    try:
+        answer = await pipeline.chat(query=query, tenant_id=current_user.tenant_id)
+    except LLMProviderTimeoutError as exc:
+        logger.warning("LLM provider timed out for user %s", current_user.id)
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="LLM provider timed out",
+        ) from exc
+    except LLMProviderError as exc:
+        logger.error("LLM provider failed for user %s: %s", current_user.id, exc)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="LLM provider error",
+        ) from exc
 
     return {"query": query, "answer": answer}
 
@@ -47,9 +62,18 @@ async def chat_stream(
 
             # Сигнал окончания потока
             yield "data: [DONE]\n\n"
-        except Exception as e:
-            logger.error(f"Streaming error: {e}")
-            yield f"data: [ERROR] {str(e)}\n\n"
+        except LLMProviderTimeoutError:
+            logger.warning("LLM provider timed out during streaming for user %s", current_user.id)
+            error = {"code": "llm_timeout", "message": "LLM provider timed out"}
+            yield f"event: error\ndata: {json.dumps(error)}\n\n"
+        except LLMProviderError as exc:
+            logger.error("LLM provider stream failed for user %s: %s", current_user.id, exc)
+            error = {"code": "llm_provider_error", "message": "LLM provider error"}
+            yield f"event: error\ndata: {json.dumps(error)}\n\n"
+        except Exception:
+            logger.exception("Unexpected streaming error for user %s", current_user.id)
+            error = {"code": "internal_error", "message": "Internal streaming error"}
+            yield f"event: error\ndata: {json.dumps(error)}\n\n"
 
     return StreamingResponse(
         event_generator(),

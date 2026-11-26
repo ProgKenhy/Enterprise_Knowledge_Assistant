@@ -75,6 +75,7 @@ class Settings(BaseSettings):
     OPENAI_BASE_URL: str | None = "https://openrouter.ai/api/v1"
     LLM_TEMPERATURE: float = 0.0
     LLM_MAX_TOKENS: int = 4096
+    LLM_TIMEOUT_SECONDS: int = 60
 
     # Documents
     UPLOAD_DIR: Path = Path(BASE_DIR / "uploads")

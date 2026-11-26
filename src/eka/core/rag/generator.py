@@ -31,6 +31,14 @@ SYSTEM_PROMPT = """Ты — полезный AI-ассистент для воп
 _SENTINEL = object()  # маркер конца стрима
 
 
+class LLMProviderError(RuntimeError):
+    """Ошибка ответа или соединения с провайдером LLM."""
+
+
+class LLMProviderTimeoutError(LLMProviderError):
+    """Провайдер LLM не ответил вовремя."""
+
+
 class OpenAIGenerator:
     def __init__(self):
         self.model = settings.LLM_MODEL
@@ -98,23 +106,39 @@ class OpenAIGenerator:
     # ──────────────────────────────────────────────
 
     def _sync_generate(self, query: str, chunks: list[RetrievedChunk]) -> str:
-        response = requests.post(
-            url=f"{self.base_url}/chat/completions",
-            headers=self._get_headers(),
-            data=json.dumps(self._build_payload(query, chunks, stream=False)),
-            timeout=60,
-        )
+        try:
+            response = requests.post(
+                url=f"{self.base_url}/chat/completions",
+                headers=self._get_headers(),
+                data=json.dumps(self._build_payload(query, chunks, stream=False)),
+                timeout=settings.LLM_TIMEOUT_SECONDS,
+            )
+        except requests.Timeout as exc:
+            logger.warning("LLM provider request timed out (%s)", type(exc).__name__)
+            raise LLMProviderTimeoutError("LLM provider request timed out") from exc
+        except requests.RequestException as exc:
+            logger.exception("LLM provider request failed")
+            raise LLMProviderError("LLM provider request failed") from exc
+
         if response.status_code != 200:
             logger.error("LLM error %s: %s", response.status_code, response.text[:300])
-            raise RuntimeError(f"LLM error {response.status_code}: {response.text[:200]}")
+            raise LLMProviderError(f"LLM provider returned HTTP {response.status_code}")
 
-        result = response.json()
+        try:
+            result = response.json()
+        except json.JSONDecodeError as exc:
+            raise LLMProviderError("LLM provider returned invalid JSON") from exc
+
+        if not isinstance(result, dict):
+            raise LLMProviderError("LLM provider returned an invalid response")
         choices = result.get("choices", [])
-        if not choices:
-            raise RuntimeError("LLM returned no choices")
+        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+            raise LLMProviderError("LLM provider returned no valid choices")
 
         choice = choices[0]
         message = choice.get("message") or {}
+        if not isinstance(message, dict):
+            raise LLMProviderError("LLM provider returned an invalid message")
         content = message.get("content")
         if isinstance(content, str) and content.strip():
             return content
@@ -126,16 +150,12 @@ class OpenAIGenerator:
             finish_reason,
             sorted(message.keys()),
         )
-        raise RuntimeError(f"LLM returned empty content (finish_reason={finish_reason})")
+        raise LLMProviderError(f"LLM returned empty content (finish_reason={finish_reason})")
 
     async def generate(self, query: str, chunks: list[RetrievedChunk]) -> str:
         if not chunks:
             return "В предоставленных документах нет информации для ответа на ваш вопрос."
-        try:
-            return await asyncio.to_thread(self._sync_generate, query, chunks)
-        except Exception as e:
-            logger.error("Ошибка генерации: %s", e)
-            return f"Ошибка LLM: {e}"
+        return await asyncio.to_thread(self._sync_generate, query, chunks)
 
     # ──────────────────────────────────────────────
     # Стриминг через очередь
@@ -149,38 +169,93 @@ class OpenAIGenerator:
         Читает SSE-ответ и кладёт каждый токен в очередь по мере поступления.
         В конце кладёт _SENTINEL — сигнал что стрим завершён.
         """
+        response = None
+        received_done = False
+        received_content = False
         try:
             response = requests.post(
                 url=f"{self.base_url}/chat/completions",
                 headers=self._get_headers(),
                 data=json.dumps(self._build_payload(query, chunks, stream=True)),
                 stream=True,
-                timeout=60,
+                timeout=settings.LLM_TIMEOUT_SECONDS,
             )
             if response.status_code != 200:
-                raise RuntimeError(
-                    f"LLM stream error {response.status_code}: {response.text[:200]}"
+                logger.error(
+                    "LLM stream error %s: %s", response.status_code, response.text[:300]
+                )
+                raise LLMProviderError(
+                    f"LLM provider returned HTTP {response.status_code}"
                 )
 
             for line in response.iter_lines():
                 if not line:
                     continue
-                line_str = line.decode("utf-8")
-                if not line_str.startswith("data: "):
+
+                try:
+                    line_str = line.decode("utf-8") if isinstance(line, bytes) else line
+                except UnicodeDecodeError as exc:
+                    raise LLMProviderError("LLM provider sent invalid UTF-8 in SSE") from exc
+
+                if line_str.startswith(":") or line_str.startswith(
+                    ("event:", "id:", "retry:")
+                ):
                     continue
-                data = line_str[6:]
+                if not line_str.startswith("data:"):
+                    continue
+                data = line_str[5:].lstrip()
                 if data.strip() == "[DONE]":
+                    received_done = True
                     break
+
                 try:
                     chunk_data = json.loads(data)
-                    content = chunk_data["choices"][0].get("delta", {}).get("content")
-                    if content:
-                        token_queue.put(content)  # токен сразу попадает в очередь
-                except (json.JSONDecodeError, KeyError, IndexError):
+                except json.JSONDecodeError as exc:
+                    raise LLMProviderError("LLM provider sent malformed SSE JSON") from exc
+
+                if not isinstance(chunk_data, dict) or "error" in chunk_data:
+                    raise LLMProviderError("LLM provider sent an invalid SSE event")
+
+                choices = chunk_data.get("choices")
+                if not isinstance(choices, list):
+                    raise LLMProviderError("LLM provider sent an invalid SSE choices field")
+                if not choices:
                     continue
-        except Exception as e:
-            token_queue.put(e)  # ошибку тоже передаём через очередь
+
+                choice = choices[0]
+                if not isinstance(choice, dict):
+                    raise LLMProviderError("LLM provider sent an invalid SSE choice")
+                delta = choice.get("delta") or {}
+                if not isinstance(delta, dict):
+                    raise LLMProviderError("LLM provider sent an invalid SSE delta")
+                content = delta.get("content")
+                if content is None:
+                    continue
+                if not isinstance(content, str):
+                    raise LLMProviderError("LLM provider sent non-text SSE content")
+                if content:
+                    token_queue.put(content)
+                    received_content = True
+
+            if not received_done:
+                raise LLMProviderError("LLM provider SSE stream ended before [DONE]")
+            if not received_content:
+                raise LLMProviderError("LLM provider SSE stream contained no answer")
+        except requests.Timeout as exc:
+            logger.warning("LLM provider stream timed out (%s)", type(exc).__name__)
+            token_queue.put(LLMProviderTimeoutError("LLM provider stream timed out"))
+        except requests.RequestException:
+            logger.exception("LLM provider stream request failed")
+            token_queue.put(LLMProviderError("LLM provider stream request failed"))
+        except LLMProviderError as exc:
+            logger.error("LLM stream failed: %s", exc)
+            token_queue.put(exc)
+        except Exception:
+            logger.exception("Unexpected LLM stream failure")
+            token_queue.put(LLMProviderError("LLM provider stream processing failed"))
         finally:
+            if response is not None:
+                response.close()
             token_queue.put(_SENTINEL)  # всегда сигнализируем конец
 
     async def generate_stream(
@@ -208,9 +283,7 @@ class OpenAIGenerator:
             if token is _SENTINEL:
                 break
             if isinstance(token, Exception):
-                logger.error("Ошибка стриминга: %s", token)
-                yield f"\n\n❌ Ошибка: {token}"
-                break
+                raise token
 
             yield token
 

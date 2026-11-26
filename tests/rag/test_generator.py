@@ -3,8 +3,13 @@ import uuid
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
 
-from eka.core.rag.generator import OpenAIGenerator
+from eka.core.rag.generator import (
+    LLMProviderError,
+    LLMProviderTimeoutError,
+    OpenAIGenerator,
+)
 from eka.core.rag.retriever import RetrievedChunk
 
 
@@ -33,6 +38,7 @@ def generator():
         mock_settings.OPENAI_BASE_URL = "https://test.api/v1"
         mock_settings.LLM_TEMPERATURE = 0.25
         mock_settings.LLM_MAX_TOKENS = 2048
+        mock_settings.LLM_TIMEOUT_SECONDS = 45
         yield OpenAIGenerator()
 
 
@@ -80,6 +86,7 @@ async def test_generate_calls_api_with_correct_payload(generator, mock_chunks):
         assert payload["temperature"] == 0.25
         assert payload["max_tokens"] == 2048
         assert payload["stream"] is False
+        assert call_args.kwargs["timeout"] == 45
 
         # Проверяем messages
         messages = payload["messages"]
@@ -117,14 +124,27 @@ async def test_generate_system_prompt_allows_grounded_assessments(generator, moc
 
 @pytest.mark.asyncio
 async def test_generate_handles_api_error(generator, mock_chunks):
-    """Если API возвращает ошибку, генератор должен обработать её."""
+    """HTTP-ошибка провайдера должна выйти из генератора исключением."""
     mock_response = MagicMock()
     mock_response.status_code = 500
     mock_response.text = "Internal Server Error"
 
     with patch("eka.core.rag.generator.requests.post", return_value=mock_response):
-        answer = await generator.generate("Вопрос", mock_chunks)
-        assert "Ошибка" in answer or "error" in answer.lower()
+        with pytest.raises(LLMProviderError, match="HTTP 500"):
+            await generator.generate("Вопрос", mock_chunks)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("timeout_error", [requests.ConnectTimeout, requests.ReadTimeout])
+async def test_generate_raises_provider_timeout(generator, mock_chunks, caplog, timeout_error):
+    with patch(
+        "eka.core.rag.generator.requests.post",
+        side_effect=timeout_error("request timed out"),
+    ):
+        with pytest.raises(LLMProviderTimeoutError, match="timed out"):
+            await generator.generate("Вопрос", mock_chunks)
+
+    assert timeout_error.__name__ in caplog.text
 
 
 @pytest.mark.asyncio
@@ -136,9 +156,9 @@ async def test_generate_reports_empty_provider_content(generator, mock_chunks):
     }
 
     with patch("eka.core.rag.generator.requests.post", return_value=mock_response):
-        answer = await generator.generate("Вопрос", mock_chunks)
+        with pytest.raises(LLMProviderError, match="empty content"):
+            await generator.generate("Вопрос", mock_chunks)
 
-    assert "LLM returned empty content" in answer
 
 
 # ==============================================================================
@@ -167,25 +187,53 @@ async def test_generate_stream_yields_tokens(generator, mock_chunks):
         b"data: [DONE]",
     ]
 
-    with patch("eka.core.rag.generator.requests.post", return_value=mock_response):
+    with patch(
+        "eka.core.rag.generator.requests.post", return_value=mock_response
+    ) as mock_post:
         tokens = [token async for token in generator.generate_stream("Вопрос", mock_chunks)]
 
         assert len(tokens) == 2
         assert tokens[0] == "Привет"
         assert tokens[1] == "!"
+        assert mock_post.call_args.kwargs["timeout"] == 45
 
 
 @pytest.mark.asyncio
 async def test_generate_stream_handles_api_error(generator, mock_chunks):
-    """Если API возвращает ошибку при стриминге, генератор должен обработать её."""
+    """HTTP-ошибка провайдера должна выйти из генератора исключением."""
     mock_response = MagicMock()
     mock_response.status_code = 500
     mock_response.text = "Internal Server Error"
 
     with patch("eka.core.rag.generator.requests.post", return_value=mock_response):
-        tokens = [token async for token in generator.generate_stream("Вопрос", mock_chunks)]
-        full_text = "".join(tokens)
-        assert "Ошибка" in full_text or "error" in full_text.lower()
+        with pytest.raises(LLMProviderError, match="HTTP 500"):
+            _ = [token async for token in generator.generate_stream("Вопрос", mock_chunks)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("timeout_error", [requests.ConnectTimeout, requests.ReadTimeout])
+async def test_generate_stream_raises_provider_timeout(
+    generator, mock_chunks, caplog, timeout_error
+):
+    with patch(
+        "eka.core.rag.generator.requests.post",
+        side_effect=timeout_error("request timed out"),
+    ):
+        with pytest.raises(LLMProviderTimeoutError, match="timed out"):
+            _ = [token async for token in generator.generate_stream("Вопрос", mock_chunks)]
+
+    assert timeout_error.__name__ in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_generate_stream_rejects_malformed_sse(generator, mock_chunks):
+    mock_response = MagicMock()
+    mock_response.status_code = 200
+    mock_response.iter_lines.return_value = [b"data: {not valid json"]
+
+    with patch("eka.core.rag.generator.requests.post", return_value=mock_response):
+        with pytest.raises(LLMProviderError, match="malformed SSE JSON"):
+            _ = [token async for token in generator.generate_stream("Вопрос", mock_chunks)]
 
 
 # ==============================================================================

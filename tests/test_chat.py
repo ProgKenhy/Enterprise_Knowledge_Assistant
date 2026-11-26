@@ -2,6 +2,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from eka.core.rag.generator import LLMProviderError, LLMProviderTimeoutError
 from eka.deps import get_rag_pipeline
 from eka.main import app
 
@@ -58,6 +59,59 @@ async def test_chat_stream_endpoint_sse_format(client, user_headers):
     assert "data: Токен \n\n" in content
     assert "data: 1\n\n" in content
     assert "data: [DONE]\n\n" in content
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error", "status_code"),
+    [(LLMProviderError("provider failed"), 502), (LLMProviderTimeoutError("timeout"), 504)],
+)
+async def test_chat_endpoint_maps_provider_errors(
+    client, user_headers, error, status_code
+):
+    mock_pipeline = AsyncMock()
+    mock_pipeline.chat.side_effect = error
+    app.dependency_overrides[get_rag_pipeline] = lambda: mock_pipeline
+
+    response = await client.post(
+        "/api/v1/chat",
+        params={"query": "Вопрос"},
+        headers=user_headers,
+    )
+
+    assert response.status_code == status_code
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error", "error_code"),
+    [
+        (LLMProviderError("provider failed"), "llm_provider_error"),
+        (LLMProviderTimeoutError("timeout"), "llm_timeout"),
+    ],
+)
+async def test_chat_stream_emits_provider_error_event(
+    client, user_headers, error, error_code
+):
+    mock_pipeline = MagicMock()
+
+    async def failing_stream(*args, **kwargs):
+        raise error
+        yield  # Make this an async generator.
+
+    mock_pipeline.chat_stream = failing_stream
+    app.dependency_overrides[get_rag_pipeline] = lambda: mock_pipeline
+
+    response = await client.post(
+        "/api/v1/chat/stream",
+        params={"query": "Вопрос"},
+        headers=user_headers,
+    )
+
+    assert response.status_code == 200
+    assert "event: error" in response.text
+    assert f'"code": "{error_code}"' in response.text
+    assert "data: [DONE]" not in response.text
 
 
 @pytest.mark.asyncio
