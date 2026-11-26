@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from eka.db.models import DocumentStatus, User, UserRole
@@ -10,6 +10,7 @@ from eka.repositories.document import (
     delete_document,
     get_document_or_404,
     get_documents,
+    queue_document_reindex,
     upload_document,
 )
 from eka.schemas.document import DocumentListResponse, DocumentResponse
@@ -106,6 +107,43 @@ async def get_document_endpoint(
         tenant_id=current_user.tenant_id,  # нельзя получить чужой документ
         db=db,
     )
+    return DocumentResponse.model_validate(document)
+
+
+@documents_router.post(
+    "/{document_id}/reindex",
+    response_model=DocumentResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Повторно поставить документ в очередь индексирования",
+)
+async def reindex_document_endpoint(
+    document_id: UUID,
+    current_user: Annotated[User, Depends(require_role(UserRole.admin, UserRole.superadmin))],
+    db: Annotated[AsyncSession, Depends(get_db_session)],
+):
+    """Повторно индексирует ранее упавший документ, используя сохранённый файл."""
+    document = await queue_document_reindex(
+        document_id=document_id,
+        tenant_id=current_user.tenant_id,
+        db=db,
+    )
+    file_path = document.file_path
+    if not file_path:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The original document file is missing and cannot be reindexed",
+        )
+
+    await db.commit()
+    await db.refresh(document)
+
+    index_document.delay(  # type: ignore[attr-defined]
+        document_id=str(document.id),
+        tenant_id=str(current_user.tenant_id),
+        file_path=file_path,
+        source_type=document.source_type,
+    )
+
     return DocumentResponse.model_validate(document)
 
 

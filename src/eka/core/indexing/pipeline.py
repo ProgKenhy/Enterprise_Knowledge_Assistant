@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from collections.abc import Callable
 from typing import Any, cast
 from uuid import UUID
 
@@ -50,6 +51,7 @@ class IndexingPipeline:
         file_path: str,
         source_type: str,
         extra_metadata: dict | None = None,
+        progress_callback: Callable[[str, int], None] | None = None,
     ) -> int:
         """
         Полный цикл индексирования одного документа.
@@ -57,11 +59,15 @@ class IndexingPipeline:
         """
         extra_metadata = extra_metadata or {}
 
+        if progress_callback:
+            progress_callback("loading", 5)
         logger.info("Loading document %s (%s)", document_id, source_type)
 
         loader = get_loader(source_type)
         raw_doc = await loader.load(file_path)
 
+        if progress_callback:
+            progress_callback("splitting", 15)
         base_metadata = {
             "document_id": str(document_id),
             "tenant_id": str(tenant_id),
@@ -79,6 +85,8 @@ class IndexingPipeline:
             logger.warning("No child chunks produced for document %s", document_id)
             return 0
 
+        if progress_callback:
+            progress_callback("embedding", 25)
         logger.info("Embedding %d child chunks", len(children))
 
         texts = [c.text for c in children]
@@ -115,7 +123,9 @@ class IndexingPipeline:
                 )
             )
 
-        await self._upsert_batched(points)
+        if progress_callback:
+            progress_callback("storing", 80)
+        await self._upsert_batched(points, progress_callback=progress_callback)
 
         logger.info("Indexed %d chunks for document %s", len(points), document_id)
         return len(points)
@@ -147,7 +157,11 @@ class IndexingPipeline:
 
         logger.info("Deleted vectors for document %s", document_id)
 
-    async def _upsert_batched(self, points: list[PointStruct]):
+    async def _upsert_batched(
+        self,
+        points: list[PointStruct],
+        progress_callback: Callable[[str, int], None] | None = None,
+    ):
         """
         Батчевый upsert — защита от timeout и перегрузки Qdrant.
         """
@@ -156,7 +170,8 @@ class IndexingPipeline:
 
         qdrant = get_qdrant()
 
-        for i in range(0, len(points), BATCH_SIZE):
+        batches_count = (len(points) + BATCH_SIZE - 1) // BATCH_SIZE
+        for batch_index, i in enumerate(range(0, len(points), BATCH_SIZE), start=1):
             batch = points[i : i + BATCH_SIZE]
 
             await qdrant.upsert(
@@ -164,3 +179,6 @@ class IndexingPipeline:
                 points=batch,
                 wait=True,
             )
+            if progress_callback:
+                progress = 80 + int(19 * batch_index / batches_count)
+                progress_callback("storing", progress)

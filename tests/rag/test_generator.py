@@ -31,6 +31,8 @@ def generator():
         mock_settings.LLM_MODEL = "test-model"
         mock_settings.OPENAI_API_KEY = "sk-test-key"
         mock_settings.OPENAI_BASE_URL = "https://test.api/v1"
+        mock_settings.LLM_TEMPERATURE = 0.25
+        mock_settings.LLM_MAX_TOKENS = 2048
         yield OpenAIGenerator()
 
 
@@ -75,8 +77,8 @@ async def test_generate_calls_api_with_correct_payload(generator, mock_chunks):
         # Проверяем payload
         payload = json.loads(call_args.kwargs["data"])
         assert payload["model"] == "test-model"
-        assert payload["temperature"] == 0.3
-        assert payload["max_tokens"] == 1024
+        assert payload["temperature"] == 0.25
+        assert payload["max_tokens"] == 2048
         assert payload["stream"] is False
 
         # Проверяем messages

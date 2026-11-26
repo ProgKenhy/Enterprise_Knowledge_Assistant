@@ -165,6 +165,16 @@ class Document(Base):
 
     tenant = relationship("Tenant", back_populates="documents")
 
+    @property
+    def indexing_progress(self) -> dict[str, Any]:
+        stored_progress = self.metadata_.get("indexing_progress", {})
+        progress = dict(stored_progress) if isinstance(stored_progress, dict) else {}
+        if "error" not in progress and self.metadata_.get("last_error"):
+            progress["error"] = self.metadata_["last_error"]
+        if "stage" not in progress and self.status == DocumentStatus.failed:
+            progress["stage"] = "failed"
+        return progress
+
 
 class Tenant(Base):
     __tablename__ = "tenants"

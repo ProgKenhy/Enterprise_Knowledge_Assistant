@@ -70,8 +70,8 @@ class OpenAIGenerator:
                     "content": f"Контекст:\n{self._format_context(chunks)}\n\nВопрос: {query}",
                 },
             ],
-            "temperature": 0.3,
-            "max_tokens": 1024,
+            "temperature": settings.LLM_TEMPERATURE,
+            "max_tokens": settings.LLM_MAX_TOKENS,
             "stream": stream,
         }
         # Включаем reasoning для моделей, которые его поддерживают

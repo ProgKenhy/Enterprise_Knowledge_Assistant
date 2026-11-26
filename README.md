@@ -201,6 +201,27 @@ count_over_time({stream="stderr"} [1m])
 
 Эндпоинты метрик: `/metrics` (FastAPI), `:9100/metrics` (Node Exporter), `:3100` (Loki API).
 
+### Отслеживание индексации документа
+
+Запрос `GET /api/v1/documents/{document_id}` и список документов возвращают
+`indexing_progress`: этап (`queued`, `starting`, `loading`, `splitting`, `embedding`,
+`storing`, `retry_wait`, `completed` или `failed`), процент, номер попытки и текст
+последней ошибки. Поле `status` показывает общий статус; во время ожидания повтора
+он будет `pending`, а этап — `retry_wait`.
+
+Чтобы повторно запустить завершившийся ошибкой документ, войдите под `admin` или
+`superadmin` и вызовите `POST /api/v1/documents/{document_id}/reindex`.
+Повторная загрузка файла не нужна: API использует сохранённый оригинал.
+Endpoint принимает только документы со статусом `failed`; если оригинальный файл
+отсутствует, он вернёт `409 Conflict`. После принятия запроса документ снова будет
+`pending`, а новая ошибка или ход обработки появятся в `indexing_progress`.
+
+Для полного traceback задачи смотрите логи worker:
+
+```bash
+docker compose logs -f worker
+```
+
 ---
 
 ## 🧪 Тесты

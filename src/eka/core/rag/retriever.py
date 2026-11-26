@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from uuid import UUID
 
 from fastembed import SparseTextEmbedding, TextEmbedding
+from prometheus_client import Counter
 from qdrant_client import AsyncQdrantClient
 from qdrant_client.models import (
     Condition,
@@ -21,6 +22,11 @@ from eka.core.indexing.vector_store import get_qdrant
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+RAG_SEARCH_BRANCH_FAILURES = Counter(
+    "rag_search_branch_failures_total",
+    "Number of failed dense or sparse search branches",
+    ["branch"],
+)
 
 
 @dataclass
@@ -140,7 +146,7 @@ class HybridRetriever:
         sparse_vector: SparseVector,
         search_filter: Filter,
     ) -> tuple[list[ScoredPoint], list[ScoredPoint]]:
-        async def run_dense() -> list[ScoredPoint]:
+        async def run_dense() -> list[ScoredPoint] | Exception:
             try:
                 r = await qdrant.query_points(
                     collection_name=settings.QDRANT_COLLECTION,
@@ -153,10 +159,11 @@ class HybridRetriever:
                 )
                 return r.points
             except Exception as e:
-                logger.error(f"Dense search failed: {e}")
-                return []
+                logger.exception("Dense search failed")
+                RAG_SEARCH_BRANCH_FAILURES.labels("dense").inc()
+                return e
 
-        async def run_sparse() -> list[ScoredPoint]:
+        async def run_sparse() -> list[ScoredPoint] | Exception:
             try:
                 r = await qdrant.query_points(
                     collection_name=settings.QDRANT_COLLECTION,
@@ -168,10 +175,18 @@ class HybridRetriever:
                 )
                 return r.points
             except Exception as e:
-                logger.error(f"Sparse search failed: {e}")
-                return []
+                logger.exception("Sparse search failed")
+                RAG_SEARCH_BRANCH_FAILURES.labels("sparse").inc()
+                return e
 
-        return await asyncio.gather(run_dense(), run_sparse())
+        dense_result, sparse_result = await asyncio.gather(run_dense(), run_sparse())
+
+        if isinstance(dense_result, Exception) and isinstance(sparse_result, Exception):
+            raise RuntimeError("Both dense and sparse searches failed") from dense_result
+
+        dense_points = [] if isinstance(dense_result, Exception) else dense_result
+        sparse_points = [] if isinstance(sparse_result, Exception) else sparse_result
+        return dense_points, sparse_points
 
     def _rrf_fusion(
         self,

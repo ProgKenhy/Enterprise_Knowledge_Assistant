@@ -2,10 +2,20 @@ import uuid
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from qdrant_client.models import FieldCondition, Filter, MatchValue, ScoredPoint
+from qdrant_client.models import (
+    FieldCondition,
+    Filter,
+    MatchValue,
+    ScoredPoint,
+    SparseVector,
+)
 
 from eka.core.rag.generator import OpenAIGenerator
-from eka.core.rag.retriever import HybridRetriever, RetrievedChunk, prepare_generation_context
+from eka.core.rag.retriever import (
+    HybridRetriever,
+    RetrievedChunk,
+    prepare_generation_context,
+)
 
 
 @pytest.fixture
@@ -91,6 +101,66 @@ def test_rrf_fusion_math(retriever):
     fused = retriever._rrf_fusion(dense_res, sparse_res, k=60)
 
     assert str(fused[0].id) == "2", "Элемент из обоих индексов должен быть первым"
+    assert [str(point.id) for point in fused] == ["2", "1"]
+    assert fused[0].score == pytest.approx(1 / 62 + 1 / 61)
+    assert fused[1].score == pytest.approx(1 / 61)
+
+
+@pytest.mark.asyncio
+async def test_parallel_search_returns_empty_results_when_both_branches_are_empty(
+    retriever, mock_qdrant
+):
+    results = await retriever._parallel_search(
+        mock_qdrant, [0.1, 0.2], SparseVector(indices=[1], values=[0.5]), Filter()
+    )
+
+    assert results == ([], [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failed_branch", ["dense", "sparse"])
+async def test_parallel_search_uses_successful_branch_when_other_fails(
+    retriever, mock_qdrant, failed_branch, caplog
+):
+    point = ScoredPoint(id="chunk", version=1, score=0.5, payload={})
+
+    async def query_points(**kwargs):
+        if kwargs["using"] == failed_branch:
+            raise RuntimeError(f"{failed_branch} unavailable")
+        return MagicMock(points=[point])
+
+    mock_qdrant.query_points.side_effect = query_points
+
+    with patch("eka.core.rag.retriever.RAG_SEARCH_BRANCH_FAILURES") as failures:
+        results = await retriever._parallel_search(
+            mock_qdrant, [0.1, 0.2], SparseVector(indices=[1], values=[0.5]), Filter()
+        )
+
+    assert results[0 if failed_branch == "sparse" else 1] == [point]
+    assert results[1 if failed_branch == "sparse" else 0] == []
+    failures.labels.assert_called_once_with(failed_branch)
+    failures.labels.return_value.inc.assert_called_once_with()
+    assert f"{failed_branch.capitalize()} search failed" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_parallel_search_raises_when_both_branches_fail(retriever, mock_qdrant, caplog):
+    async def query_points(**kwargs):
+        raise RuntimeError(f"{kwargs['using']} unavailable")
+
+    mock_qdrant.query_points.side_effect = query_points
+
+    with (
+        patch("eka.core.rag.retriever.RAG_SEARCH_BRANCH_FAILURES") as failures,
+        pytest.raises(RuntimeError, match="Both dense and sparse searches failed"),
+    ):
+        await retriever._parallel_search(
+            mock_qdrant, [0.1, 0.2], SparseVector(indices=[1], values=[0.5]), Filter()
+        )
+
+    assert failures.labels.call_count == 2
+    assert "Dense search failed" in caplog.text
+    assert "Sparse search failed" in caplog.text
 
 
 @pytest.mark.asyncio

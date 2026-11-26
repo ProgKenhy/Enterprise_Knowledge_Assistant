@@ -1,4 +1,5 @@
 import os
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -88,6 +89,56 @@ async def delete_document(
     await db.delete(document)
 
 
+async def queue_document_reindex(
+    document_id: UUID,
+    tenant_id: UUID,
+    db: AsyncSession,
+) -> Document:
+    """Переводит упавший документ обратно в очередь индексирования."""
+    document = await db.scalar(
+        select(Document)
+        .where(
+            Document.id == document_id,
+            Document.tenant_id == tenant_id,
+        )
+        .with_for_update()
+    )
+    if not document:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found",
+        )
+
+    if document.status != DocumentStatus.failed:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only failed documents can be reindexed",
+        )
+
+    if not document.file_path or not Path(document.file_path).is_file():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The original document file is missing and cannot be reindexed",
+        )
+
+    progress = dict(document.indexing_progress)
+    progress.update(
+        {
+            "stage": "queued",
+            "progress_percent": 0,
+            "attempt": 0,
+            "updated_at": datetime.now(UTC).isoformat(),
+        }
+    )
+    document.metadata_ = {**document.metadata_, "indexing_progress": progress}
+    document.status = DocumentStatus.pending
+    document.chunk_count = None
+    document.indexed_at = None
+    await db.flush()
+
+    return document
+
+
 async def upload_document(
     file: UploadFile,
     title: str,
@@ -134,6 +185,13 @@ async def upload_document(
         file_path=str(dest_path),
         content_hash=content_hash,
         status=DocumentStatus.pending,
+        metadata_={
+            "indexing_progress": {
+                "stage": "queued",
+                "progress_percent": 0,
+                "attempt": 0,
+            }
+        },
     )
     db.add(document)
     await db.flush()

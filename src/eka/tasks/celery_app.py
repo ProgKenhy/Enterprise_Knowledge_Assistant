@@ -1,10 +1,13 @@
+import logging
+
 from celery import Celery
-from celery.signals import worker_process_init
+from celery.signals import worker_init
 from fastembed import SparseTextEmbedding
 
 from eka.config import get_settings
 
 settings = get_settings()
+logger = logging.getLogger(__name__)
 
 celery_app = Celery(
     "eka",
@@ -29,17 +32,15 @@ celery_app.conf.update(
 )
 
 
-@worker_process_init.connect(weak=False)
+@worker_init.connect(weak=False)
 def preload_models(**kwargs):
-    """Предзагружает модели эмбеддингов при старте воркера."""
+    """Однократно прогревает общий cache до запуска дочерних процессов."""
     from fastembed import TextEmbedding
 
-    from eka.config import get_settings
-
-    settings = get_settings()
-    print(f"🔄 Preloading embedding model: {settings.EMBEDDING_DENSE_MODEL}")
-    TextEmbedding(model_name=settings.EMBEDDING_DENSE_MODEL)
-    print("✅ Embedding dense model preloaded")
-    print(f"🔄 Preloading embedding model: {settings.EMBEDDING_SPARSE_MODEL}")
-    SparseTextEmbedding(model_name=settings.EMBEDDING_SPARSE_MODEL)
-    print("✅ Embedding sparse model preloaded")
+    logger.info("Preloading dense embedding model: %s", settings.EMBEDDING_DENSE_MODEL)
+    dense_model = TextEmbedding(model_name=settings.EMBEDDING_DENSE_MODEL)
+    logger.info("Dense embedding model cache is ready")
+    logger.info("Preloading sparse embedding model: %s", settings.EMBEDDING_SPARSE_MODEL)
+    sparse_model = SparseTextEmbedding(model_name=settings.EMBEDDING_SPARSE_MODEL)
+    logger.info("Sparse embedding model cache is ready")
+    del dense_model, sparse_model

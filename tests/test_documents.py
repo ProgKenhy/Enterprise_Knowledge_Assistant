@@ -1,5 +1,5 @@
 import io
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from eka.db.models import UserRole
 from tests.conftest import auth_headers, create_tenant, create_user
@@ -230,6 +230,106 @@ class TestGetDocument:
         )
 
         assert response.status_code == 404
+
+
+class TestReindexDocument:
+    async def test_admin_can_requeue_failed_document(
+        self, client, db, admin_headers, mock_celery_tasks
+    ):
+        from sqlalchemy import select
+
+        from eka.db.models import Document, DocumentStatus
+
+        upload = await client.post(
+            "/api/v1/documents",
+            files={"file": ("retry.pdf", io.BytesIO(FAKE_PDF), "application/pdf")},
+            data={"title": "Retry me"},
+            headers=admin_headers,
+        )
+        document_id = upload.json()["id"]
+        document = await db.scalar(select(Document).where(Document.id == UUID(document_id)))
+        document.status = DocumentStatus.failed
+        document.metadata_["last_error"] = "Previous indexing failure"
+        await db.flush()
+        mock_celery_tasks.reset_mock()
+
+        response = await client.post(
+            f"/api/v1/documents/{document_id}/reindex",
+            headers=admin_headers,
+        )
+
+        assert response.status_code == 202
+        body = response.json()
+        assert body["status"] == "pending"
+        assert body["indexing_progress"]["stage"] == "queued"
+        assert body["indexing_progress"]["progress_percent"] == 0
+        assert body["indexing_progress"]["error"] == "Previous indexing failure"
+        mock_celery_tasks.assert_called_once()
+        assert mock_celery_tasks.call_args.kwargs["document_id"] == document_id
+        assert mock_celery_tasks.call_args.kwargs["file_path"] == document.file_path
+
+    async def test_reindex_rejects_non_failed_document(
+        self, client, admin_headers, mock_celery_tasks
+    ):
+        upload = await client.post(
+            "/api/v1/documents",
+            files={"file": ("pending.pdf", io.BytesIO(FAKE_PDF), "application/pdf")},
+            data={"title": "Still pending"},
+            headers=admin_headers,
+        )
+        mock_celery_tasks.reset_mock()
+
+        response = await client.post(
+            f"/api/v1/documents/{upload.json()['id']}/reindex",
+            headers=admin_headers,
+        )
+
+        assert response.status_code == 409
+        mock_celery_tasks.assert_not_called()
+
+    async def test_regular_user_cannot_reindex(self, client, admin_headers, user_headers):
+        upload = await client.post(
+            "/api/v1/documents",
+            files={"file": ("restricted.pdf", io.BytesIO(FAKE_PDF), "application/pdf")},
+            data={"title": "Restricted"},
+            headers=admin_headers,
+        )
+
+        response = await client.post(
+            f"/api/v1/documents/{upload.json()['id']}/reindex",
+            headers=user_headers,
+        )
+
+        assert response.status_code == 403
+
+    async def test_reindex_rejects_missing_original_file(
+        self, client, db, admin_headers, mock_celery_tasks
+    ):
+        from sqlalchemy import select
+
+        from eka.db.models import Document, DocumentStatus
+
+        upload = await client.post(
+            "/api/v1/documents",
+            files={"file": ("missing.pdf", io.BytesIO(FAKE_PDF), "application/pdf")},
+            data={"title": "Missing source"},
+            headers=admin_headers,
+        )
+        document_id = upload.json()["id"]
+        document = await db.scalar(select(Document).where(Document.id == UUID(document_id)))
+        document.status = DocumentStatus.failed
+        document.file_path = "/missing/original.pdf"
+        await db.flush()
+        mock_celery_tasks.reset_mock()
+
+        response = await client.post(
+            f"/api/v1/documents/{document_id}/reindex",
+            headers=admin_headers,
+        )
+
+        assert response.status_code == 409
+        assert "original document file is missing" in response.json()["detail"]
+        mock_celery_tasks.assert_not_called()
 
 
 class TestDeleteDocument:

@@ -51,9 +51,34 @@ def index_document(
     doc_uuid = UUID(document_id)
     tenant_uuid = UUID(tenant_id)
 
-    _update_status(doc_uuid, DocumentStatus.processing)
+    attempt = self.request.retries + 1
+    _update_status(
+        doc_uuid,
+        DocumentStatus.processing,
+        indexing_stage="starting",
+        progress_percent=0,
+        attempt=attempt,
+        clear_error=True,
+    )
 
     try:
+
+        def report_progress(stage: str, progress_percent: int) -> None:
+            _update_status(
+                doc_uuid,
+                DocumentStatus.processing,
+                indexing_stage=stage,
+                progress_percent=progress_percent,
+                attempt=attempt,
+            )
+            logger.info(
+                "Document %s indexing progress: stage=%s progress=%d%% attempt=%d/%d",
+                document_id,
+                stage,
+                progress_percent,
+                attempt,
+                self.max_retries + 1,
+            )
 
         async def _run_indexing():
             # Сбрасываем клиент, чтобы он создался заново для этого loop
@@ -61,11 +86,13 @@ def index_document(
 
             try:
                 await ensure_qdrant_ready()
+                await self.pipeline.delete_document(doc_uuid, tenant_uuid)
                 return await self.pipeline.run(
                     document_id=doc_uuid,
                     tenant_id=tenant_uuid,
                     file_path=file_path,
                     source_type=source_type,
+                    progress_callback=report_progress,
                 )
             finally:
                 # Закрываем клиент ДО завершения asyncio.run()
@@ -78,6 +105,10 @@ def index_document(
             DocumentStatus.indexed,
             chunk_count=chunk_count,
             indexed_at=datetime.now(UTC),
+            indexing_stage="completed",
+            progress_percent=100,
+            attempt=attempt,
+            clear_error=True,
         )
 
         logger.info("Document %s indexed: %d chunks", document_id, chunk_count)
@@ -87,10 +118,22 @@ def index_document(
         logger.exception("Failed to index document %s", document_id)
 
         if self.request.retries < self.max_retries:
-            _update_status(doc_uuid, DocumentStatus.pending)
+            _update_status(
+                doc_uuid,
+                DocumentStatus.pending,
+                indexing_stage="retry_wait",
+                attempt=attempt,
+                error=str(exc),
+            )
             raise self.retry(exc=exc, countdown=60 * 2**self.request.retries) from exc
 
-        _update_status(doc_uuid, DocumentStatus.failed, error=str(exc))
+        _update_status(
+            doc_uuid,
+            DocumentStatus.failed,
+            indexing_stage="failed",
+            attempt=attempt,
+            error=str(exc),
+        )
         raise
 
 
@@ -99,7 +142,11 @@ def _update_status(
     status: DocumentStatus,
     chunk_count: int | None = None,
     indexed_at: datetime | None = None,
+    indexing_stage: str | None = None,
+    progress_percent: int | None = None,
+    attempt: int | None = None,
     error: str | None = None,
+    clear_error: bool = False,
 ):
     with get_sync_db_session() as session:
         doc = session.scalar(select(Document).where(Document.id == document_id))
@@ -113,7 +160,23 @@ def _update_status(
             doc.chunk_count = chunk_count
         if indexed_at is not None:
             doc.indexed_at = indexed_at
+
+        progress = dict(doc.indexing_progress)
+        if indexing_stage is not None:
+            progress["stage"] = indexing_stage
+        if progress_percent is not None:
+            progress["progress_percent"] = progress_percent
+        if attempt is not None:
+            progress["attempt"] = attempt
         if error is not None:
-            doc.metadata_["last_error"] = error[:500]
+            error = error[:1000]
+            progress["error"] = error
+            doc.metadata_["last_error"] = error
+        elif clear_error:
+            progress.pop("error", None)
+            doc.metadata_.pop("last_error", None)
+
+        progress["updated_at"] = datetime.now(UTC).isoformat()
+        doc.metadata_ = {**doc.metadata_, "indexing_progress": progress}
 
         session.commit()

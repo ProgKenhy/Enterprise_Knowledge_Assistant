@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from eka.db.models import DocumentStatus
 
@@ -22,6 +22,13 @@ class DocumentResponse(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+    class IndexingProgress(BaseModel):
+        stage: str = "queued"
+        progress_percent: int = Field(default=0, ge=0, le=100)
+        attempt: int = 0
+        error: str | None = None
+        updated_at: datetime | None = None
+
     id: UUID
     tenant_id: UUID
     title: str
@@ -31,6 +38,7 @@ class DocumentResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     indexed_at: datetime | None
+    indexing_progress: IndexingProgress = Field(default_factory=IndexingProgress)
 
 
 class DocumentListResponse(BaseModel):
