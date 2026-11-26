@@ -152,6 +152,9 @@ embeddings — они считаются локально.
 docker compose up -d --build
 ```
 
+Файлы документов хранятся в общем постоянном Docker volume `uploads_data`,
+который используют API и worker.
+
 **Автоматически при старте:**
 - ✅ RSA-ключи JWT сгенерированы (`entrypoint.sh`)
 - ✅ Миграции Alembic применены

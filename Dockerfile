@@ -5,18 +5,17 @@
 FROM python:3.12-slim AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libpq-dev && rm -rf /var/lib/apt/lists/*
-RUN pip install --no-cache-dir "poetry>=2.0.0"
 
-WORKDIR /build
+# Poetry живёт отдельно, чтобы его зависимости не конфликтовали с зависимостями приложения.
+RUN python -m venv /opt/poetry \
+    && /opt/poetry/bin/pip install --no-cache-dir "poetry==2.5.2"
+ENV PATH="/opt/poetry/bin:${PATH}"
 
+WORKDIR /app
 COPY pyproject.toml poetry.lock ./
 
-RUN poetry config virtualenvs.create false \
-    && poetry install --without dev --no-root             
-    # --sync чистая переустановка зависимостей
-
-# 5. И ТОЛЬКО ТЕПЕРЬ копируем остальной код
-COPY . .
+RUN poetry config virtualenvs.in-project true \
+    && poetry install --without dev --no-root
 
 # ──────────────────────────────────────────────
 # Stage 2: Runtime — финальный образ
@@ -29,7 +28,8 @@ RUN useradd -m -u 1000 appuser
 
 WORKDIR /app
 
-COPY --from=builder /usr/local /usr/local
+COPY --from=builder /app/.venv /app/.venv
+ENV PATH="/app/.venv/bin:${PATH}"
 
 # Копируем код и сразу назначаем владельца через --chown
 COPY --chown=appuser:appuser src/ src/

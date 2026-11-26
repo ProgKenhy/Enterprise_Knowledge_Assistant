@@ -11,7 +11,7 @@ services:
       - "8000:8000"
     volumes:
       - ./src:/app/src
-      - ./uploads:/app/uploads
+      - uploads_data:/app/uploads
       - ./alembic:/app/alembic
       - ./alembic.ini:/app/alembic.ini
       - ./keys:/app/keys
@@ -39,7 +39,7 @@ services:
       - FASTEMBED_CACHE_PATH=/app/.cache/fastembed
     volumes:
       - ./src:/app/src
-      - ./uploads:/app/uploads
+      - uploads_data:/app/uploads
       - ./keys:/app/keys
       - fastembed_cache:/app/.cache/fastembed
     depends_on:
@@ -207,6 +207,7 @@ services:
       - ./monitoring/promtail-config.yaml:/etc/promtail/config.yml:ro
       # Доступ к логам всех контейнеров Docker на хосте
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - promtail_positions:/var/lib/promtail
     command: -config.file=/etc/promtail/config.yml
     networks:
       - rag_net
@@ -215,6 +216,7 @@ services:
 
 
 volumes:
+  uploads_data:
   postgres_data:
   qdrant_data:
   redis_data:
@@ -223,6 +225,7 @@ volumes:
   prometheus_data:
   grafana_data:
   loki_data:
+  promtail_positions:
 
 networks:
   rag_net:
