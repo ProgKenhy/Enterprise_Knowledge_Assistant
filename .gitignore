@@ -133,7 +133,3 @@ architecture-notes.md
 /eval/candidates.jsonl
 /eval/document_ids.json
 /eval/README.md
-/scripts/generate_eval_questions.py
-/scripts/upload_corpus.py
-/scripts/validate_eval_dataset.py
-/tests/test_eval_scripts.py

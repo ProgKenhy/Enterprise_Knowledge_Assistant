@@ -3,6 +3,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 from math import log
+from typing import Literal
 from uuid import UUID
 
 from fastembed import SparseTextEmbedding, TextEmbedding
@@ -83,28 +84,40 @@ class HybridRetriever:
         query: str,
         tenant_id: UUID,
         document_ids: list[UUID] | None = None,
+        mode: Literal["hybrid", "dense", "sparse"] = "hybrid",
     ) -> list[RetrievedChunk]:
+        if tenant_id is None:
+            raise ValueError("tenant_id is required")
+        if mode not in {"hybrid", "dense", "sparse"}:
+            raise ValueError(f"Unsupported retrieval mode: {mode}")
+
         qdrant = get_qdrant()
 
-        # 1. Создаем эмбеддинги запроса
-        dense_embedding_task = asyncio.to_thread(
-            lambda: list(self.dense_model.query_embed(query))[0].tolist()
-        )
-        sparse_embedding_task = asyncio.to_thread(
-            lambda: list(self.sparse_model.query_embed(query))[0]
-        )
+        dense_query_vector: list[float] | None = None
+        sparse_query_vector: SparseVector | None = None
+        if mode == "hybrid":
+            dense_task = asyncio.to_thread(
+                lambda: list(self.dense_model.query_embed(query))[0].tolist()
+            )
+            sparse_task = asyncio.to_thread(lambda: list(self.sparse_model.query_embed(query))[0])
+            dense_query_vector, sparse_raw = await asyncio.gather(dense_task, sparse_task)
+            sparse_query_vector = SparseVector(
+                indices=sparse_raw.indices.tolist(),
+                values=sparse_raw.values.tolist(),
+            )
+        elif mode == "dense":
+            dense_query_vector = await asyncio.to_thread(
+                lambda: list(self.dense_model.query_embed(query))[0].tolist()
+            )
+        else:
+            sparse_raw = await asyncio.to_thread(
+                lambda: list(self.sparse_model.query_embed(query))[0]
+            )
+            sparse_query_vector = SparseVector(
+                indices=sparse_raw.indices.tolist(),
+                values=sparse_raw.values.tolist(),
+            )
 
-        # Выполняем оба эмбеддинга параллельно
-        dense_query_vector, sparse_raw = await asyncio.gather(
-            dense_embedding_task, sparse_embedding_task
-        )
-
-        sparse_query_vector = SparseVector(
-            indices=sparse_raw.indices.tolist(),
-            values=sparse_raw.values.tolist(),
-        )
-
-        # 2. Формируем фильтр (ОБЯЗАТЕЛЬНО tenant_id для безопасности)
         must_conditions: list[Condition] = [
             FieldCondition(key="tenant_id", match=MatchValue(value=str(tenant_id)))
         ]
@@ -117,18 +130,25 @@ class HybridRetriever:
             )
         search_filter = Filter(must=must_conditions)
 
-        # 3. Параллельный поиск
-        dense_results, sparse_results = await self._parallel_search(
-            qdrant, dense_query_vector, sparse_query_vector, search_filter
-        )
+        if mode == "hybrid":
+            assert dense_query_vector is not None
+            assert sparse_query_vector is not None
+            dense_results, sparse_results = await self._parallel_search(
+                qdrant, dense_query_vector, sparse_query_vector, search_filter
+            )
+            results = self._rrf_fusion(dense_results, sparse_results)
+            results = self._rerank_lexical_matches(query, results)
+        elif mode == "dense":
+            assert dense_query_vector is not None
+            results = await self._single_search(qdrant, dense_query_vector, "dense", search_filter)
+        else:
+            assert sparse_query_vector is not None
+            results = await self._single_search(
+                qdrant, sparse_query_vector, "sparse", search_filter
+            )
 
-        # 4. RRF Fusion
-        fused_results = self._rrf_fusion(dense_results, sparse_results)
-        fused_results = self._rerank_lexical_matches(query, fused_results)
-
-        # 5. Конвертация в формат приложения
         chunks = []
-        for point in fused_results[: self.top_k]:
+        for point in results[: self.top_k]:
             payload = point.payload or {}
             chunks.append(
                 RetrievedChunk(
@@ -142,6 +162,29 @@ class HybridRetriever:
                 )
             )
         return chunks
+
+    async def _single_search(
+        self,
+        qdrant: AsyncQdrantClient,
+        query_vector: list[float] | SparseVector,
+        using: Literal["dense", "sparse"],
+        search_filter: Filter,
+    ) -> list[ScoredPoint]:
+        try:
+            response = await qdrant.query_points(
+                collection_name=settings.QDRANT_COLLECTION,
+                query=query_vector,
+                using=using,
+                query_filter=search_filter,
+                limit=self.top_k * 2,
+                search_params=SearchParams(hnsw_ef=128, exact=False) if using == "dense" else None,
+                with_payload=True,
+            )
+            return response.points
+        except Exception:
+            logger.exception("%s search failed", using.capitalize())
+            RAG_SEARCH_BRANCH_FAILURES.labels(using).inc()
+            raise
 
     def _rerank_lexical_matches(
         self,

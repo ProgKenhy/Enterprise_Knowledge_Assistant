@@ -51,7 +51,17 @@ def retriever():
 
 
 @pytest.mark.asyncio
-async def test_retriever_strict_tenant_filter_in_db(retriever, mock_qdrant):
+@pytest.mark.parametrize(
+    ("mode", "expected_branches"),
+    [
+        ("hybrid", {"dense", "sparse"}),
+        ("dense", {"dense"}),
+        ("sparse", {"sparse"}),
+    ],
+)
+async def test_retriever_strict_tenant_filter_in_db(
+    retriever, mock_qdrant, mode, expected_branches
+):
     """
     Проверяем, что Retriever формирует жесткий Must-фильтр
     по tenant_id при обращении к Qdrant.
@@ -59,10 +69,12 @@ async def test_retriever_strict_tenant_filter_in_db(retriever, mock_qdrant):
     tenant_id = uuid.uuid4()
 
     with patch("eka.core.rag.retriever.get_qdrant", return_value=mock_qdrant):
-        await retriever.retrieve("test query", tenant_id)
+        await retriever.retrieve("test query", tenant_id, mode=mode)
 
-    # Qdrant вызывается дважды (dense и sparse)
-    assert mock_qdrant.query_points.call_count == 2
+    assert mock_qdrant.query_points.call_count == len(expected_branches)
+    assert {call.kwargs["using"] for call in mock_qdrant.query_points.call_args_list} == (
+        expected_branches
+    )
 
     for call in mock_qdrant.query_points.call_args_list:
         query_filter = call.kwargs.get("query_filter")
@@ -87,6 +99,20 @@ async def test_retriever_strict_tenant_filter_in_db(retriever, mock_qdrant):
         assert match_obj.value == str(tenant_id), (
             "Обнаружена уязвимость: в фильтр ушел чужой tenant_id!"
         )
+
+
+@pytest.mark.asyncio
+async def test_retriever_rejects_missing_tenant_id(retriever):
+    with pytest.raises(ValueError, match="tenant_id is required"):
+        await retriever.retrieve("test query", None)
+    with pytest.raises(TypeError):
+        retriever.retrieve("test query")
+
+
+@pytest.mark.asyncio
+async def test_retriever_rejects_unknown_mode(retriever):
+    with pytest.raises(ValueError, match="Unsupported retrieval mode"):
+        await retriever.retrieve("test query", uuid.uuid4(), mode="unknown")
 
 
 def test_rrf_fusion_math(retriever):
