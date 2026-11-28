@@ -128,3 +128,12 @@ secrets/
 # =========================
 RAG_roadmap.md
 architecture-notes.md
+
+# Локальные артефакты eval; ID привязаны к тестовому тенанту и меняются при переиндексации
+/eval/candidates.jsonl
+/eval/document_ids.json
+/eval/README.md
+/scripts/generate_eval_questions.py
+/scripts/upload_corpus.py
+/scripts/validate_eval_dataset.py
+/tests/test_eval_scripts.py
