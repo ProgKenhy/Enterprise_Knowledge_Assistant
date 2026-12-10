@@ -256,12 +256,25 @@ poetry run pytest -v
 2. Измени evaluation-настройки в корневой `.env`:
 
 ```env
+# Eval-скрипты запускаются с хоста через опубликованные порты.
 EVAL_API_BASE_URL=http://localhost:8000
 EVAL_USERNAME=eval-admin@example.test
 EVAL_PASSWORD=your-test-password
-EVAL_LLM_BASE_URL=https://approved-provider.example/v1
-EVAL_LLM_MODEL=provider/model-name
-EVAL_LLM_API_KEY=your-api-key
+EVAL_QDRANT_URL=http://localhost:6333
+
+EVAL_LLM_BASE_URL=http://localhost:11434/v1
+EVAL_LLM_MODEL=qwen2.5:7b
+EVAL_LLM_API_KEY=ollama
+EVAL_LLM_JSON_MODE=true
+
+EVAL_ANSWER_BASE_URL=https://openrouter.ai/api/v1
+EVAL_ANSWER_MODEL=google/gemma-3-27b-it
+EVAL_ANSWER_API_KEY=your-openrouter-api-key
+EVAL_ANSWER_MAX_TOKENS=2048
+
+EVAL_JUDGE_BASE_URL=https://openrouter.ai/api/v1
+EVAL_JUDGE_MODEL=openai/gpt-4o-mini
+EVAL_JUDGE_API_KEY=your-openrouter-api-key
 ```
 
 Для генерации вопросов текст корпуса отправляется на указанный LLM endpoint.
@@ -300,6 +313,57 @@ poetry run python eval/run_all.py --confirm-test-tenant
 | dense | 0.6857 | 0.8286 | 0.6256 | 35 | 0.8000 | 0.8286 |
 | sparse | 0.7143 | 0.7143 | 0.5833 | 35 | 0.7714 | 0.8000 |
 | hybrid | 0.8571 | 0.8857 | 0.7140 | 35 | 0.9143 | 0.9143 |
+
+#### Оценка ответов
+
+Ответы поколения зафиксированы как версия промпта `answer_v1`. В системном
+промпте генератора точный отказ задан фразой «В документах нет ответа»:
+
+```text
+Если в контексте нет ответа на вопрос, ответь ровно: "В документах нет ответа".
+```
+
+Для создания ответов на dev-наборе используется:
+
+```bash
+poetry run python eval/run_generation.py \
+  --tenant-id <tenant_id> \
+  --split dev \
+  --mode hybrid \
+  --output eval/results/answers_answer_v1.jsonl
+```
+
+Скрипт сохраняет вопрос, эталон, реальный контекст после
+`prepare_generation_context`, идентификаторы retrieved-чankов и ответ. Затем
+отдельный вызов судьи с температурой `0` оценивает контекст, ответ и эталон:
+
+```bash
+poetry run python eval/judge_answers.py \
+  --input eval/results/answers_answer_v1.jsonl \
+  --output eval/results/answers_answer_v1_judged.jsonl
+```
+
+Фактический dev-прогон использовал:
+
+- answer-модель: `google/gemma-3-27b-it`;
+- retrieval mode: `hybrid`;
+- модель судьи: `openai/gpt-4o-mini`;
+- температура судьи: `0`;
+- набор: 42 вопроса (`35` answerable, `7` unanswerable).
+
+| Метрика | Значение |
+| :--- | ---: |
+| Faithfulness | 0.9048 |
+| Средний correct | 1.8095 |
+| Корректные отказы | 1.0000 |
+| Ложные отказы | 0.1714 |
+
+Вердикты сохранены в `eval/results/answers_answer_v1_judged.jsonl`. Изучены
+руками 10 спорных случаев из `eval/results/manual_review_answer_v1.jsonl`.
+Точные совпадения ручной оценки и судьи по `(faithful, correct)` — 4 из 10;
+остальные случаи расходились, в основном в Faithfulness отказа и смысле
+частичного ответа. Поэтому значения судьи следует считать вспомогательной
+метрикой, а не истиной.
 
 ---
 

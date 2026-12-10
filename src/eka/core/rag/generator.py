@@ -13,6 +13,7 @@ from eka.core.rag.retriever import RetrievedChunk, prepare_generation_context
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
+ANSWER_PROMPT_VERSION = "answer_v1"
 SYSTEM_PROMPT = """Ты — полезный AI-ассистент для вопросов по корпоративным документам.
 
 ПРАВИЛА:
@@ -22,9 +23,8 @@ SYSTEM_PROMPT = """Ты — полезный AI-ассистент для воп
    Назови критерий оценки и отдели свой вывод от фактов документа.
 3. Если контекст отвечает частично, изложи подтверждаемую часть и укажи, чего не хватает.
    Не отказывайся от всего ответа из-за неполных данных.
-4. Фразу «В предоставленных документах нет информации для ответа на этот вопрос» используй
-   только если в контексте нет относящихся к вопросу сведений. Не используй её лишь потому, что
-   ответ или оценка не приведены в документе готовой формулировкой.
+4. Если в контексте нет ответа на вопрос, ответь ровно: "В документах нет ответа".
+   Не отказывайся из-за неполной формулировки, если контекст содержит подтверждаемый ответ.
 5. Не добавляй неподтверждённые факты и не представляй собственный вывод как факт документа.
 6. Отвечай кратко, структурированно и на языке вопроса."""
 
@@ -64,13 +64,16 @@ class OpenAIGenerator:
             headers["Authorization"] = f"Bearer {self.api_key}"
         return headers
 
-    def _format_context(self, chunks: list[RetrievedChunk]) -> str:
+    def format_context(self, chunks: list[RetrievedChunk]) -> str:
         if not chunks:
             return "Контекст не найден."
 
         context_str, _ = prepare_generation_context(chunks)
 
         return context_str if context_str else "Контекст не найден."
+
+    def _format_context(self, chunks: list[RetrievedChunk]) -> str:
+        return self.format_context(chunks)
 
     def _build_payload(
         self, query: str, chunks: list[RetrievedChunk], stream: bool = False
@@ -154,7 +157,7 @@ class OpenAIGenerator:
 
     async def generate(self, query: str, chunks: list[RetrievedChunk]) -> str:
         if not chunks:
-            return "В предоставленных документах нет информации для ответа на ваш вопрос."
+            return "В документах нет ответа"
         return await asyncio.to_thread(self._sync_generate, query, chunks)
 
     # ──────────────────────────────────────────────
@@ -256,7 +259,7 @@ class OpenAIGenerator:
         self, query: str, chunks: list[RetrievedChunk]
     ) -> AsyncGenerator[str, None]:
         if not chunks:
-            yield "В предоставленных документах нет информации."
+            yield "В документах нет ответа"
             return
 
         token_queue: queue.Queue = queue.Queue()

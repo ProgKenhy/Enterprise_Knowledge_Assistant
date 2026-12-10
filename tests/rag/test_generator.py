@@ -6,6 +6,7 @@ import pytest
 import requests
 
 from eka.core.rag.generator import (
+    ANSWER_PROMPT_VERSION,
     LLMProviderError,
     LLMProviderTimeoutError,
     OpenAIGenerator,
@@ -51,7 +52,8 @@ def generator():
 async def test_generate_handles_empty_context(generator):
     """Если chunks пустой, генератор должен вернуть сообщение об отсутствии информации."""
     answer = await generator.generate("Вопрос", [])
-    assert "нет информации" in answer.lower()
+    assert answer == "В документах нет ответа"
+    assert ANSWER_PROMPT_VERSION == "answer_v1"
 
 
 @pytest.mark.asyncio
@@ -114,10 +116,9 @@ async def test_generate_system_prompt_allows_grounded_assessments(generator, moc
         call_args = mock_post.call_args
         payload = json.loads(call_args.kwargs["data"])
         system_message = payload["messages"][0]["content"]
-
         # Проверяем, что system prompt содержит ограничения
         assert "обоснованный вывод" in system_message
-        assert "только если" in system_message.lower()
+        assert "В документах нет ответа" in system_message
         assert "не добавляй неподтверждённые факты" in system_message.lower()
         assert "контекст" in system_message.lower()
 
@@ -170,7 +171,7 @@ async def test_generate_stream_handles_empty_context(generator):
     """Если chunks пустой, стрим должен вернуть сообщение об отсутствии информации."""
     tokens = [token async for token in generator.generate_stream("Вопрос", [])]
     full_text = "".join(tokens)
-    assert "нет информации" in full_text.lower()
+    assert full_text == "В документах нет ответа"
 
 
 @pytest.mark.asyncio
