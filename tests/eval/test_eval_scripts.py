@@ -4,15 +4,15 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from scripts.generate_eval_questions import (
+from eval.dataset.generate_candidates import (
     PROMPT,
     _request_candidate,
     generate_candidate,
     load_existing_candidates,
     sample_balanced_chunks,
 )
-from scripts.upload_corpus import _read_mapping, _wait_for_indexing
-from scripts.validate_eval_dataset import validate_records
+from eval.dataset.upload import _read_mapping, _wait_for_indexing
+from eval.dataset.validate import validate_records
 
 
 class EvalScriptTests(unittest.TestCase):
@@ -24,7 +24,7 @@ class EvalScriptTests(unittest.TestCase):
         self.assertIn('{"question": "...", "evidence_sentence": 1,', prompt)
         self.assertTrue(prompt.endswith(sentences))
 
-    @patch("scripts.generate_eval_questions.requests.post")
+    @patch("eval.dataset.generate_candidates.requests.post")
     def test_candidate_uses_selected_original_sentence_as_evidence(self, post):
         chunk = "В заявлении укажите срок подачи. Обращение отправьте по почте."
         candidate = {
@@ -47,7 +47,7 @@ class EvalScriptTests(unittest.TestCase):
         )
         self.assertEqual(post.call_count, 1)
 
-    @patch("scripts.generate_eval_questions.requests.post")
+    @patch("eval.dataset.generate_candidates.requests.post")
     def test_candidate_rejects_out_of_range_evidence_sentence(self, post):
         response = Mock()
         response.json.return_value = {
@@ -77,8 +77,8 @@ class EvalScriptTests(unittest.TestCase):
                 10,
             )
 
-    @patch("scripts.generate_eval_questions.time.sleep")
-    @patch("scripts.generate_eval_questions.requests.post")
+    @patch("eval.dataset.generate_candidates.time.sleep")
+    @patch("eval.dataset.generate_candidates.requests.post")
     def test_request_retries_rate_limit_and_honors_retry_after(self, post, sleep):
         limited_response = Mock(status_code=429, headers={"Retry-After": "3"})
         success_response = Mock(status_code=200)
@@ -112,7 +112,7 @@ class EvalScriptTests(unittest.TestCase):
         self.assertEqual(post.call_count, 2)
         sleep.assert_called_once_with(3.0)
 
-    @patch("scripts.generate_eval_questions.requests.post")
+    @patch("eval.dataset.generate_candidates.requests.post")
     def test_request_can_enable_json_response_format(self, post):
         response = Mock(status_code=200)
         response.json.return_value = {
@@ -147,7 +147,7 @@ class EvalScriptTests(unittest.TestCase):
             {"type": "json_object"},
         )
 
-    @patch("scripts.generate_eval_questions.requests.post")
+    @patch("eval.dataset.generate_candidates.requests.post")
     def test_request_reports_empty_content_without_json_decode_traceback(self, post):
         response = Mock(status_code=200)
         response.json.return_value = {
@@ -219,8 +219,8 @@ class EvalScriptTests(unittest.TestCase):
         self.assertEqual(tenant_id, "tenant-1")
         self.assertEqual(documents, {"guide.pdf": "document-1"})
 
-    @patch("scripts.upload_corpus.time.sleep")
-    @patch("scripts.upload_corpus.requests.get")
+    @patch("eval.dataset.upload.time.sleep")
+    @patch("eval.dataset.upload.requests.get")
     def test_upload_waits_until_documents_are_indexed(self, get, sleep):
         pending = Mock()
         pending.json.return_value = {"status": "processing"}
@@ -233,7 +233,7 @@ class EvalScriptTests(unittest.TestCase):
         self.assertEqual(get.call_count, 2)
         sleep.assert_called_once_with(3)
 
-    @patch("scripts.upload_corpus.requests.get")
+    @patch("eval.dataset.upload.requests.get")
     def test_upload_raises_when_indexing_fails(self, get):
         failed = Mock()
         failed.json.return_value = {

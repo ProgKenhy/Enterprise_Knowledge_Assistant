@@ -16,7 +16,7 @@ from typing import Any
 
 import requests
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "src"))
 
@@ -271,7 +271,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=ROOT / ".env")
     parser.add_argument("--corpus", type=Path, default=ROOT / "eval" / "corpus")
-    parser.add_argument("--output", type=Path, default=ROOT / "eval" / "candidates.jsonl")
+    parser.add_argument("--output", type=Path, default=ROOT / "eval" / "data" / "candidates.jsonl")
     parser.add_argument(
         "--count",
         type=int,

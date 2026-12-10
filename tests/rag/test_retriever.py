@@ -288,6 +288,41 @@ def test_prepare_generation_context_uses_retrieved_child_text(retriever):
     assert len(unique_chunks) == 1
 
 
+def test_prepare_generation_context_can_use_parent_context_without_duplicates():
+    tenant_id = uuid.uuid4()
+    document_id = uuid.uuid4()
+    chunks = [
+        RetrievedChunk(
+            chunk_id="child_1",
+            document_id=document_id,
+            tenant_id=tenant_id,
+            text="Relevant child 1",
+            score=0.95,
+            metadata={"parent_id": "parent_1"},
+            parent_text="Parent context with both relevant facts.",
+        ),
+        RetrievedChunk(
+            chunk_id="child_2",
+            document_id=document_id,
+            tenant_id=tenant_id,
+            text="Relevant child 2",
+            score=0.9,
+            metadata={"parent_id": "parent_1"},
+            parent_text="Parent context with both relevant facts.",
+        ),
+    ]
+
+    context, included = prepare_generation_context(
+        chunks,
+        include_parent_context=True,
+    )
+
+    assert "Parent context with both relevant facts." in context
+    assert context.count("Parent context with both relevant facts.") == 1
+    assert "Relevant child 1" not in context
+    assert len(included) == 1
+
+
 def test_prepare_generation_context_keeps_distinct_children_of_same_parent(retriever):
     """
     Разные найденные child-чанки одного parent могут содержать разные сведения,

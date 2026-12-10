@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate eval/dataset.jsonl fields, answerable evidence, and minimum dataset size."""
+"""Validate eval/data/dataset.jsonl fields, evidence, and minimum dataset size."""
 
 import argparse
 import asyncio
@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 SOURCE_TYPES = {
@@ -135,7 +135,7 @@ def validate_records(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dataset", type=Path, default=ROOT / "eval" / "dataset.jsonl")
+    parser.add_argument("--dataset", type=Path, default=ROOT / "eval" / "data" / "dataset.jsonl")
     parser.add_argument("--corpus", type=Path, default=ROOT / "eval" / "corpus")
     parser.add_argument("--min-total", type=int, default=40)
     parser.add_argument("--min-unanswerable", type=int, default=8)

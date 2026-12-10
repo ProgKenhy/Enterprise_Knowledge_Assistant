@@ -4,10 +4,14 @@
 
 ### Добавлено
 
+- Добавлен запуск chunk-экспериментов через `eval.chunking.experiments` и
+  `make eval-chunks`: отдельные Qdrant-коллекции сравнивают child-размеры
+  `200/400/600` и child/parent generation context; per-query результаты и
+  параметры сохраняются по папкам запусков в `eval/results/chunking/`.
 - Добавлен отдельный pipeline оценки generated-ответов:
-  `eval/run_generation.py` сохраняет вопрос, эталон, реальный контекст генерации,
-  retrieved-chunk IDs и ответ в `eval/results/answers_<version>.jsonl`.
-- Добавлен отдельный LLM-судья в `eval/judge_answers.py`. Судья работает с
+  `eval.answers.generate` сохраняет вопрос, эталон, реальный контекст генерации,
+  retrieved-chunk IDs и ответ в `eval/results/answers/<version>/`.
+- Добавлен отдельный LLM-судья в `eval.answers.judge`. Судья работает с
   температурой `0` и возвращает `faithful`, `unsupported_claims` и `correct`
   для каждого ответа.
 - Добавлен промпт-ответа версии `answer_v1` с точным выражением отказа:
@@ -17,12 +21,22 @@
 - Добавлены реальные dev-результаты оценки ответов:
   Faithfulness `0.9048`, средний `correct` `1.8095`, доля корректных отказов
   `1.0000`, доля ложных отказов `0.1714`; набор содержит `42` вопроса.
+- Зафиксированы результаты chunk-эксперимента: лучший dev retrieval у child
+  `200` (Hit@5 `0.8857`, MRR `0.8076`); выбран child-контекст
+  (Faithfulness `0.9524`, средний `correct` `1.9048`). На test baseline child
+  `400` и выбранный child `200` дали Hit@5 `0.8667` и MRR `0.7500`/`0.7789`.
+  Для answer-метрик test использовались разные модели после исчерпания лимита
+  исходного OpenRouter прогона; поэтому их сравнение не считается прямым.
 
 ### Изменено
 
 - Оценка retrieval разделена на генерацию кандидатов и последующий pipeline:
-  кандидаты теперь сохраняются в `eval/candidates.jsonl` и допускают resume-повтор,
-  а `eval/run_all.py` читает сохранённые candidates и собирает `dataset.jsonl`.
+  кандидаты сохраняются в `eval/data/candidates.jsonl` и допускают resume-повтор,
+  а `eval.retrieval.benchmark` читает сохранённые candidates и собирает dataset.
+- Eval-код разложен по направлениям (`dataset`, `retrieval`, `answers`,
+  `chunking`), входные данные вынесены в `eval/data/`, результаты сгруппированы
+  по типу эксперимента и ID запуска; общий сценарий оценки retrieval получил
+  явное название `eval.retrieval.benchmark`.
 - В `.env.example` и README для eval-скриптов явно разделены адреса хоста:
   `EVAL_API_BASE_URL` и `EVAL_QDRANT_URL` используют опубликованные
   `localhost`-порты, а Docker-сервисам остаётся внутренний
@@ -35,7 +49,7 @@
 - Добавлены тесты сохранения реального контекста генерации и расчёта metrics.
 - Добавлены тесты точной фразы отказа в обычном и потоковом генераторах.
 - Зафиксирована ручная проверка 10 спорных ответов судьи в
-  `eval/results/manual_review_answer_v1.jsonl`; судья совпала с ручной оценкой
+  `eval/results/answers/answer_v1/manual_review.jsonl`; судья совпала с ручной оценкой
   по `(faithful, correct)` в 4 из 10 случаев.
 
 ## 2026-11-26

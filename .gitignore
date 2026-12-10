@@ -130,6 +130,5 @@ RAG_roadmap.md
 architecture-notes.md
 
 # Локальные артефакты eval; ID привязаны к тестовому тенанту и меняются при переиндексации
-/eval/candidates.jsonl
-/eval/document_ids.json
-/eval/README.md
+/eval/data/candidates.jsonl
+/eval/data/document_ids.json

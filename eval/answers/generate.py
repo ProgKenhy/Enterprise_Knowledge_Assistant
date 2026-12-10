@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "src"))
 
@@ -26,7 +26,7 @@ Mode = Literal["hybrid", "dense", "sparse"]
 
 def read_jsonl(path: Path) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
-    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+    for line_number, line in enumerate(path.read_text(encoding="utf-8").split("\n"), 1):
         if not line.strip():
             continue
         record = json.loads(line)
@@ -68,10 +68,12 @@ async def _main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=ROOT / ".env")
     parser.add_argument("--tenant-id", required=True, type=UUID)
-    parser.add_argument("--dataset", type=Path, default=ROOT / "eval" / "dataset.jsonl")
+    parser.add_argument("--dataset", type=Path, default=ROOT / "eval" / "data" / "dataset.jsonl")
     parser.add_argument("--split", choices=("dev", "test"), default="dev")
     parser.add_argument("--mode", choices=("hybrid", "dense", "sparse"), default="hybrid")
     parser.add_argument("--version", default=ANSWER_PROMPT_VERSION)
+    parser.add_argument("--collection")
+    parser.add_argument("--include-parent-context", action="store_true")
     parser.add_argument("--answer-base-url")
     parser.add_argument("--answer-model")
     parser.add_argument("--answer-api-key")
@@ -79,22 +81,28 @@ async def _main() -> None:
     parser.add_argument(
         "--output",
         type=Path,
-        default=ROOT / "eval" / "results" / "answers_answer_v1.jsonl",
+        default=None,
     )
     args = parser.parse_args()
 
     load_eval_env(args.config)
-    os.environ["QDRANT_URL"] = os.environ.get("EVAL_QDRANT_URL", "http://localhost:6333")
-    dataset = [
-        record
-        for record in read_jsonl(args.dataset)
-        if record["split"] == args.split
-    ]
-    retriever = HybridRetriever()
-    generator = OpenAIGenerator()
+    settings = get_settings()
+    settings.QDRANT_URL = os.environ.get("EVAL_QDRANT_URL", "http://localhost:6333")
+    dataset_path = args.dataset if args.dataset.is_absolute() else ROOT / args.dataset
+    dataset = [record for record in read_jsonl(dataset_path) if record["split"] == args.split]
+    if args.collection:
+        settings.QDRANT_COLLECTION = args.collection
     answer_base_url = args.answer_base_url or os.environ.get("EVAL_ANSWER_BASE_URL")
     answer_model = args.answer_model or os.environ.get("EVAL_ANSWER_MODEL")
     answer_api_key = args.answer_api_key or os.environ.get("EVAL_ANSWER_API_KEY")
+    if answer_base_url:
+        settings.OPENAI_BASE_URL = answer_base_url
+    if answer_model:
+        settings.LLM_MODEL = answer_model
+    if answer_api_key:
+        settings.OPENAI_API_KEY = answer_api_key
+    retriever = HybridRetriever()
+    generator = OpenAIGenerator(include_parent_context=args.include_parent_context)
     answer_max_tokens = args.answer_max_tokens
     if answer_max_tokens is None:
         env_max_tokens = os.environ.get("EVAL_ANSWER_MAX_TOKENS")
@@ -109,19 +117,26 @@ async def _main() -> None:
     if answer_max_tokens:
         settings = get_settings()
         settings.LLM_MAX_TOKENS = answer_max_tokens
-    settings = get_settings()
     records = await run(retriever, generator, dataset, args.tenant_id, args.mode)
 
-    output = args.output if args.output.is_absolute() else ROOT / args.output
+    output = (
+        args.output or ROOT / "eval" / "results" / "answers" / args.version / f"{args.split}.jsonl"
+    )
+    output = output if output.is_absolute() else ROOT / output
     output.parent.mkdir(parents=True, exist_ok=True)
     metadata = {
-        "dataset_sha256": hashlib.sha256(args.dataset.read_bytes()).hexdigest(),
-        "dataset_path": str(args.dataset),
+        "dataset_sha256": hashlib.sha256(dataset_path.read_bytes()).hexdigest(),
+        "dataset_path": (
+            dataset_path.relative_to(ROOT).as_posix()
+            if dataset_path.is_relative_to(ROOT)
+            else str(dataset_path)
+        ),
         "created_at": dt.datetime.now(dt.UTC).isoformat(),
         "tenant_id": str(args.tenant_id),
         "split": args.split,
         "mode": args.mode,
         "prompt_version": args.version,
+        "include_parent_context": args.include_parent_context,
         "answer_model": generator.model,
         "embedding_models": {
             "dense": retriever.dense_model_name,

@@ -13,9 +13,9 @@ from urllib.parse import urlparse
 
 import requests
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 CORPUS_DIR = ROOT / "eval" / "corpus"
-DEFAULT_MAPPING = ROOT / "eval" / "document_ids.json"
+DEFAULT_MAPPING = ROOT / "eval" / "data" / "document_ids.json"
 SUPPORTED_SUFFIXES = {".pdf", ".docx", ".html", ".htm", ".md", ".txt"}
 CONTENT_TYPES = {
     ".pdf": "application/pdf",

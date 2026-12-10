@@ -307,6 +307,7 @@ def _normalized_terms(text: str) -> set[str]:
 def prepare_generation_context(
     chunks: list[RetrievedChunk],
     max_context_length: int = 4000,
+    include_parent_context: bool = False,
 ) -> tuple[str, list[RetrievedChunk]]:
     """
     Подготавливает контекст для LLM:
@@ -320,9 +321,13 @@ def prepare_generation_context(
     included_chunks: list[RetrievedChunk] = []
     context_parts: list[str] = []
     current_length = 0
+    included_parent_ids: set[str] = set()
 
     for chunk in chunks:
-        context_text = chunk.text
+        parent_id = str(chunk.metadata.get("parent_id", ""))
+        if include_parent_context and parent_id and parent_id in included_parent_ids:
+            continue
+        context_text = chunk.parent_text or chunk.text if include_parent_context else chunk.text
         if not context_text.strip():
             continue
 
@@ -344,6 +349,8 @@ def prepare_generation_context(
         context_parts.append(formatted_part)
         current_length += addition_length
         included_chunks.append(chunk)
+        if include_parent_context and parent_id:
+            included_parent_ids.add(parent_id)
 
     if not context_parts:
         return "", included_chunks

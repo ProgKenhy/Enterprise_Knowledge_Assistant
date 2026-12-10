@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from eka.core.indexing.pipeline import IndexingPipeline
 from eka.core.rag.pipeline import RAGQueryPipeline
 
 
@@ -16,6 +17,23 @@ def pipeline():
         p.retriever = AsyncMock()
         p.generator = MagicMock()
         return p
+
+
+def test_indexing_pipeline_accepts_experiment_splitter_parameters():
+    with (
+        patch("eka.core.indexing.pipeline.DenseEmbedder"),
+        patch("eka.core.indexing.pipeline.SparseEmbedder"),
+    ):
+        pipeline = IndexingPipeline(
+            collection="experiment",
+            parent_chunk_size=1500,
+            child_chunk_size=200,
+            child_overlap=25,
+        )
+
+    assert pipeline.splitter.parent_chunk_size == 1500
+    assert pipeline.splitter.child_chunk_size == 200
+    assert pipeline.splitter.child_overlap == 25
 
 
 @pytest.mark.asyncio

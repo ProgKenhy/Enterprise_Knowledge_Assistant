@@ -5,80 +5,16 @@ import argparse
 import hashlib
 import json
 import os
-import random
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+from eval.dataset.build import build_dataset, read_jsonl, write_jsonl  # noqa: E402
 from eval.env import load_eval_env  # noqa: E402
-
-
-def read_jsonl(path: Path) -> list[dict[str, Any]]:
-    records: list[dict[str, Any]] = []
-    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        if not line.strip():
-            continue
-        value = json.loads(line)
-        if not isinstance(value, dict):
-            raise ValueError(f"{path}:{line_number}: expected a JSON object")
-        records.append(value)
-    return records
-
-
-def build_dataset(
-    candidates: list[dict[str, Any]],
-    seed: int,
-    dev_ratio: float,
-) -> list[dict[str, Any]]:
-    if len(candidates) < 2:
-        raise ValueError(
-            f"Candidate file contains only {len(candidates)} candidate(s); "
-            "at least two are required for dev/test splits"
-        )
-
-    test_count = max(1, round(len(candidates) * (1 - dev_ratio)))
-    test_indices = set(range(len(candidates)))
-    shuffled_indices = list(test_indices)
-    random.Random(seed).shuffle(shuffled_indices)
-    test_indices = set(shuffled_indices[:test_count])
-
-    dataset: list[dict[str, Any]] = []
-    for index, candidate in enumerate(candidates):
-        for field in ("question", "evidence", "reference_answer", "source"):
-            if not isinstance(candidate.get(field), str) or not candidate[field].strip():
-                raise ValueError(f"Candidate {index + 1} has an invalid {field}")
-        dataset.append(
-            {
-                "id": f"q{index + 1:04d}",
-                "split": "test" if index in test_indices else "dev",
-                "question": candidate["question"],
-                "source": candidate["source"],
-                "evidence": candidate["evidence"],
-                "reference_answer": candidate["reference_answer"],
-                "answerable": True,
-            }
-        )
-    return dataset
-
-
-def write_jsonl(path: Path, records: list[dict[str, Any]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(
-        "w",
-        encoding="utf-8",
-        dir=path.parent,
-        prefix=f".{path.name}.",
-        delete=False,
-    ) as temporary_file:
-        temp_path = Path(temporary_file.name)
-        for record in records:
-            temporary_file.write(json.dumps(record, ensure_ascii=False) + "\n")
-    os.replace(temp_path, path)
 
 
 def _run(command: list[str], env: dict[str, str]) -> None:
@@ -88,15 +24,19 @@ def _run(command: list[str], env: dict[str, str]) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Build a dataset from saved candidates, index the corpus, and evaluate retrieval."
+            "Build and validate the dataset, upload its corpus, then benchmark all retrieval modes."
         )
     )
     parser.add_argument("--config", type=Path, default=ROOT / ".env")
     parser.add_argument("--corpus", type=Path, default=ROOT / "eval" / "corpus")
-    parser.add_argument("--candidates", type=Path, default=ROOT / "eval" / "candidates.jsonl")
-    parser.add_argument("--dataset", type=Path, default=ROOT / "eval" / "dataset.jsonl")
-    parser.add_argument("--mapping", type=Path, default=ROOT / "eval" / "document_ids.json")
-    parser.add_argument("--results-dir", type=Path, default=ROOT / "eval" / "results")
+    parser.add_argument(
+        "--candidates", type=Path, default=ROOT / "eval" / "data" / "candidates.jsonl"
+    )
+    parser.add_argument("--dataset", type=Path, default=ROOT / "eval" / "data" / "dataset.jsonl")
+    parser.add_argument(
+        "--mapping", type=Path, default=ROOT / "eval" / "data" / "document_ids.json"
+    )
+    parser.add_argument("--results-dir", type=Path, default=ROOT / "eval" / "results" / "retrieval")
     parser.add_argument("--seed", type=int, default=2026)
     parser.add_argument("--dev-ratio", type=float, default=0.8)
     parser.add_argument("--split", choices=("dev", "test"), default="dev")
@@ -145,7 +85,7 @@ def main() -> int:
 
     validator_command = [
         sys.executable,
-        str(ROOT / "scripts" / "validate_eval_dataset.py"),
+        str(ROOT / "eval" / "dataset" / "validate.py"),
         "--corpus",
         str(corpus_path),
         "--dataset",
@@ -159,7 +99,7 @@ def main() -> int:
 
     uploader_command = [
         sys.executable,
-        str(ROOT / "scripts" / "upload_corpus.py"),
+        str(ROOT / "eval" / "dataset" / "upload.py"),
         "--corpus",
         str(corpus_path),
         "--mapping",
@@ -182,11 +122,13 @@ def main() -> int:
             f"{mapping_path} is missing dataset source(s): {', '.join(sorted(missing_sources))}"
         )
 
+    split_results_dir = results_dir / args.split
     results: dict[str, dict[str, Any]] = {}
     for mode in ("dense", "sparse", "hybrid"):
         command = [
             sys.executable,
-            str(ROOT / "eval" / "run_retrieval.py"),
+            "-m",
+            "eval.retrieval.run",
             "--tenant-id",
             tenant_id,
             "--dataset",
@@ -194,25 +136,29 @@ def main() -> int:
             "--document-ids",
             str(mapping_path),
             "--output",
-            str(results_dir / f"{args.split}_{mode}.json"),
+            str(split_results_dir / f"{mode}.json"),
             "--mode",
             mode,
             "--split",
             args.split,
         ]
         _run(command, env)
-        result_path = results_dir / f"{args.split}_{mode}.json"
+        result_path = split_results_dir / f"{mode}.json"
         results[mode] = json.loads(result_path.read_text(encoding="utf-8"))["metrics"]
 
     dataset_hash = hashlib.sha256(dataset_path.read_bytes()).hexdigest()
     summary = {
-        "dataset_path": str(dataset_path),
+        "dataset_path": (
+            dataset_path.relative_to(ROOT).as_posix()
+            if dataset_path.is_relative_to(ROOT)
+            else str(dataset_path)
+        ),
         "dataset_sha256": dataset_hash,
         "split": args.split,
         "results": results,
     }
-    results_dir.mkdir(parents=True, exist_ok=True)
-    (results_dir / f"{args.split}_summary.json").write_text(
+    split_results_dir.mkdir(parents=True, exist_ok=True)
+    (split_results_dir / "summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
@@ -227,7 +173,7 @@ def main() -> int:
             f"{metrics['document']['hit@5']:.4f} | "
             f"{metrics['document']['hit@10']:.4f} |"
         )
-    print(f"\nPer-query results and summary saved under {results_dir}")
+    print(f"\nPer-query results and summary saved under {split_results_dir}")
     return 0
 
 

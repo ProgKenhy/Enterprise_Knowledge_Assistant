@@ -32,16 +32,23 @@ class IndexingPipeline:
     Loader → Splitter → Embedder (dense + sparse) → Qdrant
     """
 
-    def __init__(self, collection: str, redis_client=None):
+    def __init__(
+        self,
+        collection: str,
+        redis_client=None,
+        parent_chunk_size: int = 1500,
+        child_chunk_size: int = 400,
+        child_overlap: int = 50,
+    ):
         self.collection = collection
         self.dense = DenseEmbedder(
             redis_client=redis_client, model_name=settings.EMBEDDING_DENSE_MODEL
         )
         self.sparse = SparseEmbedder(model_name=settings.EMBEDDING_SPARSE_MODEL)
         self.splitter = HierarchicalSplitter(
-            parent_chunk_size=1500,
-            child_chunk_size=400,
-            child_overlap=50,
+            parent_chunk_size=parent_chunk_size,
+            child_chunk_size=child_chunk_size,
+            child_overlap=child_overlap,
         )
 
     async def run(

@@ -12,7 +12,7 @@ from typing import Any
 
 import requests
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from eval.env import load_eval_env  # noqa: E402
@@ -59,9 +59,7 @@ def parse_judge_content(content: str) -> dict[str, Any]:
 
 def read_answers(path: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     lines = [
-        json.loads(line)
-        for line in path.read_text(encoding="utf-8").split("\n")
-        if line.strip()
+        json.loads(line) for line in path.read_text(encoding="utf-8").split("\n") if line.strip()
     ]
     if not lines:
         raise ValueError(f"{path} is empty")
@@ -139,24 +137,14 @@ def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
     correct = sum(int(record["judge"]["correct"]) for record in records)
     answerable = [record for record in records if record["answerable"]]
     unanswerable = [record for record in records if not record["answerable"]]
-    correct_refusals = sum(
-        REFUSAL in record["answer"]
-        for record in unanswerable
-    )
-    false_refusals = sum(
-        REFUSAL in record["answer"]
-        for record in answerable
-    )
+    correct_refusals = sum(REFUSAL in record["answer"] for record in unanswerable)
+    false_refusals = sum(REFUSAL in record["answer"] for record in answerable)
     return {
         "n": len(records),
         "faithful_rate": faithful / len(records),
         "average_correct": correct / len(records),
-        "correct_refusal_rate": (
-            correct_refusals / len(unanswerable) if unanswerable else None
-        ),
-        "false_refusal_rate": (
-            false_refusals / len(answerable) if answerable else None
-        ),
+        "correct_refusal_rate": (correct_refusals / len(unanswerable) if unanswerable else None),
+        "false_refusal_rate": (false_refusals / len(answerable) if answerable else None),
         "correct_refusals": correct_refusals,
         "unanswerable_n": len(unanswerable),
         "false_refusals": false_refusals,
@@ -170,12 +158,12 @@ def main() -> int:
     parser.add_argument(
         "--input",
         type=Path,
-        default=ROOT / "eval" / "results" / "answers_answer_v1.jsonl",
+        default=ROOT / "eval" / "results" / "answers" / "answer_v1" / "dev.jsonl",
     )
     parser.add_argument(
         "--output",
         type=Path,
-        default=ROOT / "eval" / "results" / "answers_answer_v1_judged.jsonl",
+        default=ROOT / "eval" / "results" / "answers" / "answer_v1" / "judged_dev.jsonl",
     )
     parser.add_argument("--timeout", type=int, default=90)
     args = parser.parse_args()

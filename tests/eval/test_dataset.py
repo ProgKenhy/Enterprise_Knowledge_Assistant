@@ -2,8 +2,8 @@ import os
 
 import pytest
 
+from eval.dataset.build import build_dataset
 from eval.env import load_eval_env
-from eval.run_all import build_dataset
 
 
 def _candidate(index: int) -> dict[str, str]:

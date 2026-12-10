@@ -258,6 +258,7 @@ poetry run pytest -v
 ```env
 # Eval-скрипты запускаются с хоста через опубликованные порты.
 EVAL_API_BASE_URL=http://localhost:8000
+EVAL_EXPECTED_TENANT_ID=your-test-tenant-id
 EVAL_USERNAME=eval-admin@example.test
 EVAL_PASSWORD=your-test-password
 EVAL_QDRANT_URL=http://localhost:6333
@@ -283,10 +284,10 @@ EVAL_JUDGE_API_KEY=your-openrouter-api-key
 Сначала отдельно сгенерируй кандидаты:
 
 ```bash
-poetry run python scripts/generate_eval_questions.py --count 60
+poetry run python -m eval.dataset.generate_candidates --count 60
 ```
 
-Кандидаты сохраняются в `eval/candidates.jsonl`. При ошибке запускай ту же
+Кандидаты сохраняются в `eval/data/candidates.jsonl`. При ошибке запускай ту же
 команду повторно: уже записанные кандидаты сохраняются, а обработанные чанки
 пропускаются. Не меняй `--count` и `--seed` при возобновлении. Перед оценкой
 просмотри вопросы и evidence в этом файле; генерация может дать неудачный
@@ -295,18 +296,20 @@ poetry run python scripts/generate_eval_questions.py --count 60
 Когда кандидаты готовы, собери dataset и выполни оценку:
 
 ```bash
-poetry run python eval/run_all.py --confirm-test-tenant
+make eval-retrieval
 ```
 
 Этот шаг **не вызывает LLM для генерации кандидатов**. Он читает сохранённый
-`eval/candidates.jsonl`, создаёт `eval/dataset.jsonl` (split 80% `dev` / 20%
+`eval/data/candidates.jsonl`, создаёт `eval/data/dataset.jsonl` (split 80% `dev` / 20%
 `test`), проверяет evidence, загружает документы в тестовый tenant, ждёт
 индексации, запускает dense/sparse/hybrid и печатает таблицу. Каждый кандидат
 становится answerable-вопросом; dataset перезаписывается при каждом запуске.
 Результаты по вопросам и агрегаты сохраняются в
-`eval/results/dev_<mode>.json`, сводка — в `eval/results/dev_summary.json`.
-Скрипт создаёт локальный `eval/document_ids.json`; вручную tenant ID и mapping
-задавать не нужно.
+`eval/results/retrieval/dev/<mode>.json`, сводка — в
+`eval/results/retrieval/dev/summary.json`. Mapping документов хранится локально в
+`eval/data/document_ids.json`; вручную tenant ID и mapping задавать не нужно.
+Оркестратор называется `eval.retrieval.benchmark`: он строит dataset,
+валидирует и загружает corpus, затем запускает все три режима retrieval.
 
 | Режим | Hit@5 | Hit@10 | MRR | n | Doc Hit@5 | Doc Hit@10 |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -326,11 +329,10 @@ poetry run python eval/run_all.py --confirm-test-tenant
 Для создания ответов на dev-наборе используется:
 
 ```bash
-poetry run python eval/run_generation.py \
+poetry run python -m eval.answers.generate \
   --tenant-id <tenant_id> \
   --split dev \
-  --mode hybrid \
-  --output eval/results/answers_answer_v1.jsonl
+  --mode hybrid
 ```
 
 Скрипт сохраняет вопрос, эталон, реальный контекст после
@@ -338,10 +340,11 @@ poetry run python eval/run_generation.py \
 отдельный вызов судьи с температурой `0` оценивает контекст, ответ и эталон:
 
 ```bash
-poetry run python eval/judge_answers.py \
-  --input eval/results/answers_answer_v1.jsonl \
-  --output eval/results/answers_answer_v1_judged.jsonl
+poetry run python -m eval.answers.judge
 ```
+
+Ответы сохраняются в `eval/results/answers/answer_v1/dev.jsonl`, вердикты — в
+`eval/results/answers/answer_v1/judged_dev.jsonl`.
 
 Фактический dev-прогон использовал:
 
@@ -358,12 +361,85 @@ poetry run python eval/judge_answers.py \
 | Корректные отказы | 1.0000 |
 | Ложные отказы | 0.1714 |
 
-Вердикты сохранены в `eval/results/answers_answer_v1_judged.jsonl`. Изучены
-руками 10 спорных случаев из `eval/results/manual_review_answer_v1.jsonl`.
+Вердикты сохранены в `eval/results/answers/answer_v1/judged_dev.jsonl`. Изучены
+руками 10 спорных случаев из `eval/results/answers/answer_v1/manual_review.jsonl`.
 Точные совпадения ручной оценки и судьи по `(faithful, correct)` — 4 из 10;
 остальные случаи расходились, в основном в Faithfulness отказа и смысле
 частичного ответа. Поэтому значения судьи следует считать вспомогательной
 метрикой, а не истиной.
+
+#### Эксперименты с чанками
+
+Параметры splitter задаются аргументами `IndexingPipeline`/`HierarchicalSplitter`,
+не env-переменными. Базовый вариант: parent `1500`, child `400`, overlap `50`
+токенов (`cl100k_base`). Для dev запусти:
+
+```bash
+make eval-chunks
+```
+
+Команда индексирует корпус в отдельные уникальные Qdrant-коллекции для child
+`400`, `200` и `600`; коллекции не очищаются и не переиспользуются. Для каждого
+размера создаются retrieval-результаты и два answer-прогона: с child-контекстом
+и с parent-контекстом. JSON содержит Hit@5, MRR, число индексированных child
+чанков, длительность индексации, среднее число токенов контекста, Faithfulness
+и средний `correct`. Артефакты каждого запуска складываются в отдельную папку
+`eval/results/chunking/<split>/<run-id>/`.
+
+Сначала выбери конфигурацию по dev: сравни Hit@5/MRR между child-размерами и
+Faithfulness/`correct` между вариантами parent-context. Затем ровно один раз
+проведи контрольный прогон baseline и выбранного размера на test, например:
+
+```bash
+make eval-chunks-test TEST_CHILD_SIZES=400,200
+```
+
+Здесь `400` — baseline, `200` — выбранный по dev размер. Для выбора другого
+варианта укажи, например, `TEST_CHILD_SIZES=400,600`. Parent-context не меняет
+векторы, поэтому для него используется та же коллекция данного child-размера.
+Каждый новый запуск индексации получает новые имена коллекций, чтобы не удалять
+результаты предыдущих прогонов.
+
+#### Результаты эксперимента
+
+На текущем корпусе лучший dev-вариант — child `200` с контекстом из найденных
+child-чанков: он дал максимальные Hit@5/MRR и лучший `correct` среди вариантов.
+Hit@k/MRR посчитаны на 35 answerable-вопросах; answer-метрики — на всех 42.
+
+| Child | Контекст | Child-чанки | Индексация, с | Hit@5 | MRR | Контекст, токенов | Faithfulness | Correct, ср. |
+| ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 200 | child | 3759 | 162.6 | 0.8857 | 0.8076 | 1939.7 | 0.9524 | 1.9048 |
+| 200 | parent | 3759 | 162.6 | 0.8857 | 0.8076 | 1924.7 | 0.9048 | 1.8095 |
+| 400 | child | 1796 | 80.5 | 0.8571 | 0.7226 | 1931.6 | 0.9048 | 1.8095 |
+| 400 | parent | 1796 | 80.5 | 0.8571 | 0.7226 | 1970.6 | 0.8571 | 1.7381 |
+| 600 | child | 1208 | 56.7 | 0.8286 | 0.7167 | 1946.9 | 0.9524 | 1.8571 |
+| 600 | parent | 1208 | 56.7 | 0.8286 | 0.7167 | 1911.8 | 0.8333 | 1.6667 |
+
+Все dev-ответы сгенерированы `google/gemma-3-27b-it` и оценены судьёй
+`openai/gpt-4o-mini` при температуре 0. На test baseline использовал эти же
+модели; для child `200` из-за лимита OpenRouter использовались
+`meta/muse-ember-1.1:free` и судья `nvidia/nemotron-3-ultra-550b-a55b:free`.
+Поэтому Faithfulness/Correct test-вариантов напрямую не сравниваются.
+Retrieval сравним. Test результаты:
+
+| Child | Child-чанки | Индексация, с | Hit@5 | MRR | Контекст, токенов | Faithfulness | Correct, ср. |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 400 baseline | 1796 | 78.5 | 0.8667 | 0.7500 | 1908.1 | 0.9444 | 1.8889 |
+| 200 выбранный | 3759 | 160.6 | 0.8667 | 0.7789 | 1921.0 | 1.0000 | 1.8889 |
+
+Test-артефакты сгруппированы по запуску в `eval/results/chunking/test/`.
+Все per-query записи и модели указаны в этих файлах.
+
+Если test-прогон прервался после baseline и нужно выполнить только выбранный
+вариант, не запускай повторно весь test-набор. Например, для выбранного child
+`200` с child-контекстом выполни:
+
+```bash
+python -m eval.chunking.experiments --split test --child-sizes 200 --parent-context off
+```
+
+Для повторяемого сравнения ответов baseline и выбранного варианта используй
+одинаковые answer- и judge-модели для обоих прогонов.
 
 ---
 
@@ -389,6 +465,13 @@ GitHub Actions на каждый push в `main` / `develop`:
 │   ├── db/                   # SQLAlchemy модели
 │   ├── tasks/                # Celery-задачи индексирования
 │   └── deps.py               # DI, аутентификация
+├── eval/                     # Датасеты и pipeline оценки RAG
+│   ├── data/                 # Candidates, dataset, document ID mapping
+│   ├── dataset/              # Подготовка вопросов, проверка и загрузка
+│   ├── retrieval/            # Dense/sparse/hybrid benchmark
+│   ├── answers/              # Генерация ответов и judge
+│   ├── chunking/             # Эксперименты с чанками
+│   └── results/              # Результаты по типу эксперимента и run ID
 ├── tests/                    # Unit + Integration
 ├── monitoring/               # Prometheus, Loki, Promtail конфиги
 ├── keys/generate_rsa_keys.py

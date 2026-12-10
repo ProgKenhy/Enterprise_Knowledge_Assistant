@@ -5,7 +5,7 @@ import pytest
 
 from eka.core.rag.retriever import RetrievedChunk
 from eval.metrics import reciprocal_rank
-from eval.run_retrieval import run, summarize
+from eval.retrieval.run import run, summarize
 
 
 @pytest.mark.asyncio

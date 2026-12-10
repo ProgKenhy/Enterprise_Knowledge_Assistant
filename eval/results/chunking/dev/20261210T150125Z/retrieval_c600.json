@@ -1,49 +1,51 @@
 {
   "dataset_sha256": "8a4e13c009ffb328c1dcb85cf8e9cf2110f0b458f06664fe8fb79d642e8cb4fb",
-  "dataset_path": "eval/dataset.jsonl",
-  "created_at": "2026-11-28T16:32:22.412981+00:00",
-  "tenant_id": "17676772-de20-4139-b186-269177a58dab",
+  "created_at": "2026-12-10T15:17:24.211061+00:00",
   "split": "dev",
-  "embedding_models": {
-    "dense": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
-    "sparse": "Qdrant/bm25"
-  },
-  "qdrant_collection": "knowledge_base",
-  "mode": "sparse",
-  "parameters": {
-    "k": 10,
-    "retriever_top_k": 20,
-    "prefetch_limit_per_branch": 40,
-    "rrf_k": null,
-    "dense_search_hnsw_ef": null,
-    "lexical_rerank": false
+  "collection": "eka_c600_20261210t150125z",
+  "parent_chunk_size": 1500,
+  "child_chunk_size": 600,
+  "child_overlap": 50,
+  "indexing_seconds": 56.653771841999514,
+  "indexed_child_chunks": 1208,
+  "retrieval_metrics": {
+    "n": 35,
+    "chunk": {
+      "hit@5": 0.8285714285714286,
+      "hit@10": 0.8571428571428571
+    },
+    "document": {
+      "hit@5": 0.9142857142857143,
+      "hit@10": 0.9142857142857143
+    },
+    "mrr": 0.7166666666666667
   },
   "results": [
     {
       "id": "q1",
       "split": "dev",
       "flags": [
+        true,
+        false,
         false,
         true,
         false,
         false,
-        false,
-        false,
-        false,
         true,
-        true,
+        false,
+        false,
         false
       ],
       "document_flags": [
+        true,
+        false,
         false,
         true,
         false,
         true,
-        false,
-        false,
-        false,
         true,
-        true,
+        false,
+        false,
         false
       ]
     },
@@ -71,8 +73,8 @@
         false,
         false,
         false,
-        false,
-        false
+        true,
+        true
       ]
     },
     {
@@ -88,19 +90,19 @@
         false,
         false,
         false,
-        true
+        false
       ],
       "document_flags": [
         true,
-        true,
-        false,
-        false,
-        false,
         false,
         false,
         true,
         false,
-        true
+        false,
+        false,
+        false,
+        false,
+        false
       ]
     },
     {
@@ -151,7 +153,7 @@
         false,
         false,
         false,
-        false,
+        true,
         false,
         false,
         false,
@@ -166,11 +168,11 @@
         true,
         false,
         false,
-        false,
-        false,
-        false,
-        false,
         true,
+        false,
+        false,
+        false,
+        false,
         false,
         false
       ],
@@ -179,12 +181,12 @@
         true,
         true,
         true,
-        true,
-        false,
         false,
         true,
+        true,
+        true,
         false,
-        false
+        true
       ]
     },
     {
@@ -193,10 +195,10 @@
       "flags": [
         true,
         false,
+        false,
+        false,
+        false,
         true,
-        false,
-        false,
-        false,
         false,
         false,
         false,
@@ -204,29 +206,29 @@
       ],
       "document_flags": [
         true,
-        true,
-        true,
         false,
         true,
         false,
-        false,
-        false,
-        false,
-        false
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
       ]
     },
     {
       "id": "q9",
       "split": "dev",
       "flags": [
-        true,
-        true,
-        false,
-        false,
-        false,
-        false,
         false,
         true,
+        false,
+        true,
+        false,
+        false,
+        false,
+        false,
         false,
         false
       ],
@@ -234,12 +236,12 @@
         true,
         true,
         true,
-        false,
-        false,
-        false,
-        false,
         true,
         true,
+        false,
+        false,
+        false,
+        false,
         false
       ]
     },
@@ -251,7 +253,7 @@
         true,
         false,
         false,
-        true,
+        false,
         false,
         false,
         false,
@@ -263,8 +265,8 @@
         true,
         false,
         false,
-        true,
         false,
+        true,
         false,
         false,
         false,
@@ -288,13 +290,13 @@
       ],
       "document_flags": [
         true,
-        false,
-        false,
         true,
-        false,
         true,
         false,
         false,
+        false,
+        false,
+        true,
         false,
         false
       ]
@@ -303,7 +305,7 @@
       "id": "q12",
       "split": "dev",
       "flags": [
-        false,
+        true,
         false,
         false,
         false,
@@ -315,7 +317,7 @@
         false
       ],
       "document_flags": [
-        false,
+        true,
         false,
         false,
         false,
@@ -361,24 +363,24 @@
       "flags": [
         true,
         false,
+        false,
+        true,
         true,
         false,
         false,
         false,
-        false,
-        true,
         false,
         false
       ],
       "document_flags": [
         true,
-        false,
-        true,
         true,
         false,
+        true,
+        true,
         false,
         true,
-        true,
+        false,
         false,
         false
       ]
@@ -389,9 +391,9 @@
       "flags": [
         false,
         false,
-        true,
-        true,
         false,
+        true,
+        true,
         false,
         false,
         false,
@@ -401,9 +403,9 @@
       "document_flags": [
         false,
         false,
-        true,
-        true,
         false,
+        true,
+        true,
         false,
         false,
         false,
@@ -415,9 +417,9 @@
       "id": "q18",
       "split": "dev",
       "flags": [
+        false,
+        false,
         true,
-        false,
-        false,
         false,
         false,
         true,
@@ -428,14 +430,14 @@
       ],
       "document_flags": [
         true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
         false,
         false,
-        true,
-        true,
-        true,
-        true,
-        true,
-        true,
         false
       ]
     },
@@ -486,13 +488,13 @@
         true,
         false,
         true,
+        true,
+        true,
         false,
         true,
         false,
         false,
-        false,
-        false,
-        false
+        true
       ]
     },
     {
@@ -501,9 +503,9 @@
       "flags": [
         true,
         false,
-        true,
         false,
-        true,
+        false,
+        false,
         false,
         false,
         true,
@@ -512,24 +514,24 @@
       ],
       "document_flags": [
         true,
-        false,
-        true,
-        false,
         true,
         false,
         false,
-        true,
         false,
-        false
+        false,
+        true,
+        true,
+        true,
+        true
       ]
     },
     {
       "id": "q22",
       "split": "dev",
       "flags": [
-        false,
-        false,
         true,
+        false,
+        false,
         false,
         false,
         false,
@@ -539,13 +541,13 @@
         false
       ],
       "document_flags": [
-        false,
         true,
         true,
-        false,
-        false,
-        false,
         true,
+        true,
+        true,
+        false,
+        false,
         false,
         false,
         false
@@ -561,7 +563,7 @@
         false,
         false,
         false,
-        false,
+        true,
         false,
         false,
         false
@@ -572,8 +574,8 @@
         false,
         false,
         false,
-        false,
-        false,
+        true,
+        true,
         false,
         false,
         false
@@ -583,8 +585,8 @@
       "id": "q25",
       "split": "dev",
       "flags": [
-        false,
         true,
+        false,
         false,
         false,
         false,
@@ -599,10 +601,10 @@
         true,
         true,
         true,
+        true,
+        true,
         false,
-        false,
-        false,
-        false,
+        true,
         true,
         false
       ]
@@ -612,9 +614,9 @@
       "split": "dev",
       "flags": [
         false,
-        false,
-        false,
         true,
+        false,
+        false,
         false,
         false,
         false,
@@ -624,15 +626,15 @@
       ],
       "document_flags": [
         false,
-        false,
-        false,
+        true,
         true,
         false,
         false,
         false,
         false,
         false,
-        true
+        false,
+        false
       ]
     },
     {
@@ -640,24 +642,24 @@
       "split": "dev",
       "flags": [
         false,
-        true,
         false,
         true,
-        false,
-        false,
         true,
+        false,
+        false,
+        false,
         false,
         false,
         false
       ],
       "document_flags": [
+        false,
         true,
         true,
         true,
         true,
         false,
         false,
-        true,
         false,
         false,
         false
@@ -667,9 +669,9 @@
       "id": "q28",
       "split": "dev",
       "flags": [
+        false,
         true,
-        false,
-        false,
+        true,
         false,
         false,
         false,
@@ -680,9 +682,9 @@
       ],
       "document_flags": [
         true,
-        false,
         true,
-        false,
+        true,
+        true,
         false,
         false,
         false,
@@ -711,11 +713,11 @@
         false,
         false,
         false,
-        false,
-        false,
-        false,
-        false,
         true,
+        true,
+        false,
+        false,
+        false,
         false
       ]
     },
@@ -751,8 +753,8 @@
       "id": "q32",
       "split": "dev",
       "flags": [
-        false,
-        false,
+        true,
+        true,
         false,
         false,
         false,
@@ -763,24 +765,22 @@
         false
       ],
       "document_flags": [
+        true,
+        true,
+        true,
+        true,
+        true,
         false,
         false,
         false,
         false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false
+        true
       ]
     },
     {
       "id": "q33",
       "split": "dev",
       "flags": [
-        false,
-        true,
         true,
         false,
         false,
@@ -788,7 +788,9 @@
         false,
         false,
         false,
-        true
+        false,
+        true,
+        false
       ],
       "document_flags": [
         true,
@@ -796,10 +798,10 @@
         true,
         true,
         true,
-        true,
-        true,
-        true,
         false,
+        true,
+        true,
+        true,
         true
       ]
     },
@@ -807,7 +809,7 @@
       "id": "q35",
       "split": "dev",
       "flags": [
-        false,
+        true,
         false,
         false,
         false,
@@ -821,12 +823,12 @@
       "document_flags": [
         true,
         true,
-        false,
-        false,
-        false,
-        false,
-        false,
         true,
+        false,
+        false,
+        false,
+        false,
+        false,
         false,
         false
       ]
@@ -836,11 +838,11 @@
       "split": "dev",
       "flags": [
         false,
+        false,
+        false,
+        false,
+        false,
         true,
-        false,
-        false,
-        false,
-        false,
         false,
         false,
         false,
@@ -848,11 +850,11 @@
       ],
       "document_flags": [
         false,
-        true,
         false,
         true,
         false,
         false,
+        true,
         false,
         false,
         false,
@@ -877,9 +879,9 @@
       "document_flags": [
         true,
         true,
+        true,
+        true,
         false,
-        true,
-        true,
         false,
         false,
         false,
@@ -891,7 +893,7 @@
       "id": "q38",
       "split": "dev",
       "flags": [
-        false,
+        true,
         false,
         false,
         false,
@@ -903,7 +905,7 @@
         false
       ],
       "document_flags": [
-        false,
+        true,
         false,
         false,
         false,
@@ -920,7 +922,7 @@
       "split": "dev",
       "flags": [
         false,
-        false,
+        true,
         false,
         false,
         false,
@@ -932,7 +934,7 @@
       ],
       "document_flags": [
         false,
-        false,
+        true,
         false,
         false,
         false,
@@ -966,8 +968,8 @@
         false,
         false,
         false,
-        true,
-        true,
+        false,
+        false,
         false
       ]
     },
@@ -977,7 +979,7 @@
       "flags": [
         true,
         true,
-        true,
+        false,
         true,
         true,
         false,
@@ -989,27 +991,15 @@
       "document_flags": [
         true,
         true,
-        true,
-        true,
-        true,
         false,
-        false,
+        true,
+        true,
+        true,
+        true,
         false,
         false,
         false
       ]
     }
-  ],
-  "metrics": {
-    "n": 35,
-    "chunk": {
-      "hit@5": 0.7142857142857143,
-      "hit@10": 0.7142857142857143
-    },
-    "document": {
-      "hit@5": 0.7714285714285715,
-      "hit@10": 0.8
-    },
-    "mrr": 0.5833333333333334
-  }
+  ]
 }

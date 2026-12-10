@@ -1,0 +1,70 @@
+{
+  "run_id": "20261210T154101Z",
+  "dataset_path": "eval/data/dataset.jsonl",
+  "dataset_sha256": "8a4e13c009ffb328c1dcb85cf8e9cf2110f0b458f06664fe8fb79d642e8cb4fb",
+  "split": "test",
+  "mode": "hybrid",
+  "embedding_models": {
+    "dense": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+    "sparse": "Qdrant/bm25"
+  },
+  "answer_model": "meta/muse-ember-1.1:free",
+  "answer_max_tokens": 8192,
+  "judge_model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "parent_chunk_size": 1500,
+  "child_overlap": 50,
+  "document_ids": {
+    "avidreaders.ru__osoznannoe-snovidenie.pdf": "0ff77051-eee9-4a03-ae57-15f7e7674c46",
+    "Kontrolnaya_1_Variant_15.docx": "9dcbf774-3612-4e1e-b921-8690936e058b",
+    "kursovaya.docx": "0f8ece8d-d77f-417e-83bf-91c0c4a88157",
+    "Logus_Nova_IV_—_Сценарий_выступления_и_Q&A.pdf": "55fef831-3e6e-497d-ae9d-5212a4eae618",
+    "reglament_lyubitelskoy_futbolnoy_ligi_7x7.pdf": "200fa713-ae63-474f-b493-05daaf5cb9d4",
+    "Skrydlova_Algebra.pdf": "b78e53d4-a493-40bf-8eb7-547b775d3c33",
+    "SQL Basics.pdf": "63d19d46-612e-4893-9720-ef1d2a336edf",
+    "Аналитики. Памятка 2026.pdf": "87ce252f-58e0-491c-a755-f60dbeda92c9",
+    "Введение_Основы_управления_технологическими_объектами.pdf": "26353979-fedf-4bdb-acbc-3576b9c30099",
+    "Конспект_по_трудовому_праву_—_Тема_4_Права_человека_в_сфере_труда.pdf": "d5269954-cc74-432d-8f4a-95db65542ebe",
+    "Моделирование - 2026 - Лекция 1.pdf": "eb9a7090-a5e2-49c6-a840-2ad327373fac",
+    "Тема3_вопросы_7-10_печать.pdf": "f0e2f5a5-8680-4b1e-94ac-c829c3c7a6ba",
+    "Шпаргалка_ВУЦ.pdf": "0e9bd1ec-3ffe-583e-bbc0-ff1c7804bc92"
+  },
+  "configs": [
+    {
+      "parent_chunk_size": 1500,
+      "child_chunk_size": 200,
+      "child_overlap": 50,
+      "collection": "eka_c200_20261210t154101z",
+      "indexing_seconds": 160.63284960999954,
+      "indexed_child_chunks": 3759,
+      "retrieval": {
+        "n": 15,
+        "chunk": {
+          "hit@5": 0.8666666666666667,
+          "hit@10": 0.9333333333333333
+        },
+        "document": {
+          "hit@5": 0.9333333333333333,
+          "hit@10": 0.9333333333333333
+        },
+        "mrr": 0.7788888888888889
+      },
+      "answer_variants": [
+        {
+          "include_parent_context": false,
+          "avg_context_tokens": 1921.0,
+          "n": 18,
+          "faithful_rate": 1.0,
+          "average_correct": 1.8888888888888888,
+          "correct_refusal_rate": 1.0,
+          "false_refusal_rate": 0.06666666666666667,
+          "correct_refusals": 3,
+          "unanswerable_n": 3,
+          "false_refusals": 1,
+          "answerable_n": 15,
+          "answers_file": "eval/results/chunking/test/20261210T154101Z/answers_c200_parent-off.jsonl"
+        }
+      ],
+      "retrieval_file": "eval/results/chunking/test/20261210T154101Z/retrieval_c200.json"
+    }
+  ]
+}

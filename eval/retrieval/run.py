@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "src"))
 
@@ -20,8 +20,8 @@ from eka.core.rag.retriever import HybridRetriever  # noqa: E402
 from eval.metrics import hit_at_k, reciprocal_rank  # noqa: E402
 
 Mode = Literal["hybrid", "dense", "sparse"]
-DEFAULT_DATASET = ROOT / "eval" / "dataset.jsonl"
-DEFAULT_DOCUMENT_IDS = ROOT / "eval" / "document_ids.json"
+DEFAULT_DATASET = ROOT / "eval" / "data" / "dataset.jsonl"
+DEFAULT_DOCUMENT_IDS = ROOT / "eval" / "data" / "document_ids.json"
 
 
 def norm(text: str) -> str:
@@ -30,7 +30,7 @@ def norm(text: str) -> str:
 
 def read_jsonl(path: Path) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
-    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+    for line_number, line in enumerate(path.read_text(encoding="utf-8").split("\n"), start=1):
         if not line.strip():
             continue
         record = json.loads(line)
@@ -108,6 +108,7 @@ async def _main() -> None:
     parser.add_argument("--dataset", type=Path, default=DEFAULT_DATASET)
     parser.add_argument("--document-ids", type=Path, default=DEFAULT_DOCUMENT_IDS)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--collection")
     args = parser.parse_args()
     if args.k < 10:
         parser.error("--k must be at least 10 to report Hit@10")
@@ -118,11 +119,13 @@ async def _main() -> None:
     doc_ids: dict[str, str] = mapping["documents"]
     dataset = [question for question in read_jsonl(args.dataset) if question["split"] == args.split]
 
+    settings = get_settings()
+    if args.collection:
+        settings.QDRANT_COLLECTION = args.collection
     retriever = HybridRetriever()
     mode: Mode = args.mode
     results = await run(retriever, dataset, args.tenant_id, doc_ids, mode, args.k)
-    settings = get_settings()
-    output = args.output or ROOT / "eval" / "results" / f"{args.split}_{mode}.json"
+    output = args.output or ROOT / "eval" / "results" / "retrieval" / args.split / f"{mode}.json"
     payload: dict[str, Any] = {
         "dataset_sha256": hashlib.sha256(args.dataset.read_bytes()).hexdigest(),
         "dataset_path": str(args.dataset.relative_to(ROOT))

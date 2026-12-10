@@ -40,10 +40,11 @@ class LLMProviderTimeoutError(LLMProviderError):
 
 
 class OpenAIGenerator:
-    def __init__(self):
+    def __init__(self, include_parent_context: bool = False):
         self.model = settings.LLM_MODEL
         self.api_key = settings.OPENAI_API_KEY
         self.base_url = settings.OPENAI_BASE_URL or "https://openrouter.ai/api/v1"
+        self.include_parent_context = include_parent_context
 
         if settings.LLM_PROVIDER != "ollama" and not self.api_key:
             raise ValueError("OPENAI_API_KEY не задан")
@@ -68,7 +69,10 @@ class OpenAIGenerator:
         if not chunks:
             return "Контекст не найден."
 
-        context_str, _ = prepare_generation_context(chunks)
+        context_str, _ = prepare_generation_context(
+            chunks,
+            include_parent_context=self.include_parent_context,
+        )
 
         return context_str if context_str else "Контекст не найден."
 

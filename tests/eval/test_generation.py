@@ -4,8 +4,8 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from eka.core.rag.retriever import RetrievedChunk
-from eval.judge_answers import summarize
-from eval.run_generation import run
+from eval.answers.generate import run
+from eval.answers.judge import summarize
 
 
 def test_summarize_generation_metrics():

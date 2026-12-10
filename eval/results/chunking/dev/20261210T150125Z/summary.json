@@ -1,0 +1,185 @@
+{
+  "run_id": "20261210T150125Z",
+  "dataset_path": "eval/data/dataset.jsonl",
+  "dataset_sha256": "8a4e13c009ffb328c1dcb85cf8e9cf2110f0b458f06664fe8fb79d642e8cb4fb",
+  "split": "dev",
+  "mode": "hybrid",
+  "embedding_models": {
+    "dense": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+    "sparse": "Qdrant/bm25"
+  },
+  "answer_model": "google/gemma-3-27b-it",
+  "judge_model": "openai/gpt-4o-mini",
+  "parent_chunk_size": 1500,
+  "child_overlap": 50,
+  "document_ids": {
+    "avidreaders.ru__osoznannoe-snovidenie.pdf": "0ff77051-eee9-4a03-ae57-15f7e7674c46",
+    "Kontrolnaya_1_Variant_15.docx": "9dcbf774-3612-4e1e-b921-8690936e058b",
+    "kursovaya.docx": "0f8ece8d-d77f-417e-83bf-91c0c4a88157",
+    "Logus_Nova_IV_—_Сценарий_выступления_и_Q&A.pdf": "55fef831-3e6e-497d-ae9d-5212a4eae618",
+    "reglament_lyubitelskoy_futbolnoy_ligi_7x7.pdf": "200fa713-ae63-474f-b493-05daaf5cb9d4",
+    "Skrydlova_Algebra.pdf": "b78e53d4-a493-40bf-8eb7-547b775d3c33",
+    "SQL Basics.pdf": "63d19d46-612e-4893-9720-ef1d2a336edf",
+    "Аналитики. Памятка 2026.pdf": "87ce252f-58e0-491c-a755-f60dbeda92c9",
+    "Введение_Основы_управления_технологическими_объектами.pdf": "26353979-fedf-4bdb-acbc-3576b9c30099",
+    "Конспект_по_трудовому_праву_—_Тема_4_Права_человека_в_сфере_труда.pdf": "d5269954-cc74-432d-8f4a-95db65542ebe",
+    "Моделирование - 2026 - Лекция 1.pdf": "eb9a7090-a5e2-49c6-a840-2ad327373fac",
+    "Тема3_вопросы_7-10_печать.pdf": "f0e2f5a5-8680-4b1e-94ac-c829c3c7a6ba",
+    "Шпаргалка_ВУЦ.pdf": "0e9bd1ec-3ffe-583e-bbc0-ff1c7804bc92"
+  },
+  "configs": [
+    {
+      "parent_chunk_size": 1500,
+      "child_chunk_size": 400,
+      "child_overlap": 50,
+      "collection": "eka_c400_20261210t150125z",
+      "indexing_seconds": 80.47369785699993,
+      "indexed_child_chunks": 1796,
+      "retrieval": {
+        "n": 35,
+        "chunk": {
+          "hit@5": 0.8571428571428571,
+          "hit@10": 0.8857142857142857
+        },
+        "document": {
+          "hit@5": 0.9142857142857143,
+          "hit@10": 0.9142857142857143
+        },
+        "mrr": 0.7226190476190476
+      },
+      "answer_variants": [
+        {
+          "include_parent_context": false,
+          "avg_context_tokens": 1931.6190476190477,
+          "n": 42,
+          "faithful_rate": 0.9047619047619048,
+          "average_correct": 1.8095238095238095,
+          "correct_refusal_rate": 1.0,
+          "false_refusal_rate": 0.17142857142857143,
+          "correct_refusals": 7,
+          "unanswerable_n": 7,
+          "false_refusals": 6,
+          "answerable_n": 35,
+          "answers_file": "eval/results/chunking/dev/20261210T150125Z/answers_c400_parent-off.jsonl"
+        },
+        {
+          "include_parent_context": true,
+          "avg_context_tokens": 1970.595238095238,
+          "n": 42,
+          "faithful_rate": 0.8571428571428571,
+          "average_correct": 1.7380952380952381,
+          "correct_refusal_rate": 1.0,
+          "false_refusal_rate": 0.3142857142857143,
+          "correct_refusals": 7,
+          "unanswerable_n": 7,
+          "false_refusals": 11,
+          "answerable_n": 35,
+          "answers_file": "eval/results/chunking/dev/20261210T150125Z/answers_c400_parent-on.jsonl"
+        }
+      ],
+      "retrieval_file": "eval/results/chunking/dev/20261210T150125Z/retrieval_c400.json"
+    },
+    {
+      "parent_chunk_size": 1500,
+      "child_chunk_size": 200,
+      "child_overlap": 50,
+      "collection": "eka_c200_20261210t150125z",
+      "indexing_seconds": 162.60672570399947,
+      "indexed_child_chunks": 3759,
+      "retrieval": {
+        "n": 35,
+        "chunk": {
+          "hit@5": 0.8857142857142857,
+          "hit@10": 0.9142857142857143
+        },
+        "document": {
+          "hit@5": 0.9428571428571428,
+          "hit@10": 0.9428571428571428
+        },
+        "mrr": 0.8076190476190476
+      },
+      "answer_variants": [
+        {
+          "include_parent_context": false,
+          "avg_context_tokens": 1939.7142857142858,
+          "n": 42,
+          "faithful_rate": 0.9523809523809523,
+          "average_correct": 1.9047619047619047,
+          "correct_refusal_rate": 1.0,
+          "false_refusal_rate": 0.14285714285714285,
+          "correct_refusals": 7,
+          "unanswerable_n": 7,
+          "false_refusals": 5,
+          "answerable_n": 35,
+          "answers_file": "eval/results/chunking/dev/20261210T150125Z/answers_c200_parent-off.jsonl"
+        },
+        {
+          "include_parent_context": true,
+          "avg_context_tokens": 1924.6904761904761,
+          "n": 42,
+          "faithful_rate": 0.9047619047619048,
+          "average_correct": 1.8095238095238095,
+          "correct_refusal_rate": 1.0,
+          "false_refusal_rate": 0.17142857142857143,
+          "correct_refusals": 7,
+          "unanswerable_n": 7,
+          "false_refusals": 6,
+          "answerable_n": 35,
+          "answers_file": "eval/results/chunking/dev/20261210T150125Z/answers_c200_parent-on.jsonl"
+        }
+      ],
+      "retrieval_file": "eval/results/chunking/dev/20261210T150125Z/retrieval_c200.json"
+    },
+    {
+      "parent_chunk_size": 1500,
+      "child_chunk_size": 600,
+      "child_overlap": 50,
+      "collection": "eka_c600_20261210t150125z",
+      "indexing_seconds": 56.653771841999514,
+      "indexed_child_chunks": 1208,
+      "retrieval": {
+        "n": 35,
+        "chunk": {
+          "hit@5": 0.8285714285714286,
+          "hit@10": 0.8571428571428571
+        },
+        "document": {
+          "hit@5": 0.9142857142857143,
+          "hit@10": 0.9142857142857143
+        },
+        "mrr": 0.7166666666666667
+      },
+      "answer_variants": [
+        {
+          "include_parent_context": false,
+          "avg_context_tokens": 1946.8809523809523,
+          "n": 42,
+          "faithful_rate": 0.9523809523809523,
+          "average_correct": 1.8571428571428572,
+          "correct_refusal_rate": 1.0,
+          "false_refusal_rate": 0.11428571428571428,
+          "correct_refusals": 7,
+          "unanswerable_n": 7,
+          "false_refusals": 4,
+          "answerable_n": 35,
+          "answers_file": "eval/results/chunking/dev/20261210T150125Z/answers_c600_parent-off.jsonl"
+        },
+        {
+          "include_parent_context": true,
+          "avg_context_tokens": 1911.8095238095239,
+          "n": 42,
+          "faithful_rate": 0.8333333333333334,
+          "average_correct": 1.6666666666666667,
+          "correct_refusal_rate": 1.0,
+          "false_refusal_rate": 0.34285714285714286,
+          "correct_refusals": 7,
+          "unanswerable_n": 7,
+          "false_refusals": 12,
+          "answerable_n": 35,
+          "answers_file": "eval/results/chunking/dev/20261210T150125Z/answers_c600_parent-on.jsonl"
+        }
+      ],
+      "retrieval_file": "eval/results/chunking/dev/20261210T150125Z/retrieval_c600.json"
+    }
+  ]
+}
