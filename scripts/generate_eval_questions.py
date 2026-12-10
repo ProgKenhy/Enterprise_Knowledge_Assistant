@@ -17,7 +17,10 @@ from typing import Any
 import requests
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "src"))
+
+from eval.env import load_eval_env  # noqa: E402
 
 PROMPT = """Ты составляешь тест для RAG-системы. Ниже фрагмент документа.
 Придумай ОДИН вопрос, на который можно ответить только по этому фрагменту.
@@ -266,9 +269,15 @@ def load_existing_candidates(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", type=Path, default=ROOT / ".env")
     parser.add_argument("--corpus", type=Path, default=ROOT / "eval" / "corpus")
     parser.add_argument("--output", type=Path, default=ROOT / "eval" / "candidates.jsonl")
-    parser.add_argument("--count", type=int, default=60)
+    parser.add_argument(
+        "--count",
+        type=int,
+        default=60,
+        help="Number of chunks to sample; rerun with the same options to resume",
+    )
     parser.add_argument("--seed", type=int, default=2026)
     parser.add_argument("--timeout", type=int, default=90)
     parser.add_argument(
@@ -280,6 +289,7 @@ def main() -> int:
     if args.count < 1:
         parser.error("--count must be positive")
 
+    load_eval_env(args.config)
     base_url = os.environ.get("EVAL_LLM_BASE_URL")
     model = os.environ.get("EVAL_LLM_MODEL")
     api_key = os.environ.get("EVAL_LLM_API_KEY")
@@ -294,6 +304,11 @@ def main() -> int:
     ]
     if missing:
         parser.error(f"missing environment variable(s): {', '.join(missing)}")
+    json_mode = args.json_mode or os.environ.get("EVAL_LLM_JSON_MODE", "").lower() in {
+        "1",
+        "true",
+        "yes",
+    }
 
     print(f"Loading corpus from {args.corpus}...", flush=True)
     chunks_by_source = asyncio.run(load_child_chunks(args.corpus))
@@ -331,7 +346,7 @@ def main() -> int:
                     api_key,
                     chunk,
                     args.timeout,
-                    args.json_mode,
+                    json_mode,
                 )
             except (ValueError, KeyError, IndexError, json.JSONDecodeError) as exc:
                 print(

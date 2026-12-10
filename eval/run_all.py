@@ -13,41 +13,9 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-SUPPORTED_ENV_KEYS = {
-    "EVAL_API_BASE_URL",
-    "EVAL_USERNAME",
-    "EVAL_PASSWORD",
-    "EVAL_EXPECTED_TENANT_ID",
-    "EVAL_LLM_BASE_URL",
-    "EVAL_LLM_MODEL",
-    "EVAL_LLM_API_KEY",
-    "EVAL_LLM_JSON_MODE",
-    "EVAL_QDRANT_URL",
-}
+sys.path.insert(0, str(ROOT))
 
-
-def load_eval_env(path: Path) -> None:
-    if not path.is_file():
-        raise FileNotFoundError(
-            f"Missing {path}. Create it with the API account and LLM settings listed in the README."
-        )
-
-    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        if "=" not in stripped:
-            raise ValueError(f"{path}:{line_number}: expected KEY=value")
-        key, value = stripped.split("=", 1)
-        key = key.strip()
-        value = value.strip()
-        if key not in SUPPORTED_ENV_KEYS and key.startswith("EVAL_"):
-            raise ValueError(f"{path}:{line_number}: unsupported setting {key!r}")
-        if key not in SUPPORTED_ENV_KEYS:
-            continue
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
-            value = value[1:-1]
-        os.environ.setdefault(key, value)
+from eval.env import load_eval_env  # noqa: E402
 
 
 def read_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -69,7 +37,7 @@ def build_dataset(
 ) -> list[dict[str, Any]]:
     if len(candidates) < 2:
         raise ValueError(
-            f"Question generation produced only {len(candidates)} candidate(s); "
+            f"Candidate file contains only {len(candidates)} candidate(s); "
             "at least two are required for dev/test splits"
         )
 
@@ -118,17 +86,19 @@ def _run(command: list[str], env: dict[str, str]) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=(
+            "Build a dataset from saved candidates, index the corpus, and evaluate retrieval."
+        )
+    )
     parser.add_argument("--config", type=Path, default=ROOT / ".env")
     parser.add_argument("--corpus", type=Path, default=ROOT / "eval" / "corpus")
+    parser.add_argument("--candidates", type=Path, default=ROOT / "eval" / "candidates.jsonl")
     parser.add_argument("--dataset", type=Path, default=ROOT / "eval" / "dataset.jsonl")
     parser.add_argument("--mapping", type=Path, default=ROOT / "eval" / "document_ids.json")
     parser.add_argument("--results-dir", type=Path, default=ROOT / "eval" / "results")
-    parser.add_argument("--count", type=int, default=60, help="Question candidates to request")
     parser.add_argument("--seed", type=int, default=2026)
     parser.add_argument("--dev-ratio", type=float, default=0.8)
-    parser.add_argument("--timeout", type=int, default=90)
-    parser.add_argument("--json-mode", action="store_true")
     parser.add_argument("--split", choices=("dev", "test"), default="dev")
     parser.add_argument(
         "--confirm-test-tenant",
@@ -138,8 +108,6 @@ def main() -> int:
     args = parser.parse_args()
     if not args.confirm_test_tenant:
         parser.error("refusing to upload corpus without --confirm-test-tenant")
-    if args.count < 2:
-        parser.error("--count must be at least 2")
     if not 0 < args.dev_ratio < 1:
         parser.error("--dev-ratio must be between 0 and 1")
     if not args.corpus.is_dir():
@@ -150,9 +118,6 @@ def main() -> int:
         "EVAL_API_BASE_URL",
         "EVAL_USERNAME",
         "EVAL_PASSWORD",
-        "EVAL_LLM_BASE_URL",
-        "EVAL_LLM_MODEL",
-        "EVAL_LLM_API_KEY",
     )
     missing = [key for key in required_settings if not os.environ.get(key)]
     if missing:
@@ -160,36 +125,14 @@ def main() -> int:
 
     env = os.environ.copy()
     env["QDRANT_URL"] = env.get("EVAL_QDRANT_URL", "http://localhost:6333")
+    candidates_path = args.candidates if args.candidates.is_absolute() else ROOT / args.candidates
     dataset_path = args.dataset if args.dataset.is_absolute() else ROOT / args.dataset
     corpus_path = args.corpus if args.corpus.is_absolute() else ROOT / args.corpus
     mapping_path = args.mapping if args.mapping.is_absolute() else ROOT / args.mapping
     results_dir = args.results_dir if args.results_dir.is_absolute() else ROOT / args.results_dir
 
-    print("Generating evaluation questions...", flush=True)
-    with tempfile.TemporaryDirectory(prefix="eka-eval-") as temp_dir:
-        candidates_path = Path(temp_dir) / "candidates.jsonl"
-        generator_command = [
-            sys.executable,
-            str(ROOT / "scripts" / "generate_eval_questions.py"),
-            "--corpus",
-            str(corpus_path),
-            "--output",
-            str(candidates_path),
-            "--count",
-            str(args.count),
-            "--seed",
-            str(args.seed),
-            "--timeout",
-            str(args.timeout),
-        ]
-        if args.json_mode or os.environ.get("EVAL_LLM_JSON_MODE", "").lower() in {
-            "1",
-            "true",
-            "yes",
-        }:
-            generator_command.append("--json-mode")
-        _run(generator_command, env)
-        candidates = read_jsonl(candidates_path)
+    candidates = read_jsonl(candidates_path)
+    print(f"Using {len(candidates)} saved candidates from {candidates_path}.", flush=True)
 
     dataset = build_dataset(candidates, args.seed, args.dev_ratio)
     write_jsonl(dataset_path, dataset)
