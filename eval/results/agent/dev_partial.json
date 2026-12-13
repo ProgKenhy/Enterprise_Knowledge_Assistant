@@ -1,0 +1,125 @@
+{
+  "model": "nvidia/nemotron-3.5-super-vl:free",
+  "temperature": 0.0,
+  "dataset": "8a4e13c009ffb328c1dcb85cf8e9cf2110f0b458f06664fe8fb79d642e8cb4fb",
+  "collection": "knowledge_base",
+  "reranker": "BAAI/bge-reranker-base",
+  "top_k": [
+    20,
+    7
+  ],
+  "workers": 2,
+  "status": "partial: free-models-per-day HTTP 429",
+  "dev_n": 42,
+  "unpaired": [
+    "q9-rag"
+  ],
+  "review": "Semantic match to dev reference: 0 incorrect or false refusal, 1 partial, 2 complete",
+  "rows": [
+    {
+      "id": "q1",
+      "answerable": true,
+      "rag": {
+        "seconds": 20.41239,
+        "correct": 2,
+        "refused": false
+      },
+      "agent": {
+        "seconds": 16.79828,
+        "correct": 2,
+        "refused": false
+      },
+      "rewrites": 0
+    },
+    {
+      "id": "q2",
+      "answerable": true,
+      "rag": {
+        "seconds": 17.12687,
+        "correct": 2,
+        "refused": false
+      },
+      "agent": {
+        "seconds": 23.80172,
+        "correct": 2,
+        "refused": false
+      },
+      "rewrites": 0
+    },
+    {
+      "id": "q3",
+      "answerable": true,
+      "rag": {
+        "seconds": 9.72581,
+        "correct": 2,
+        "refused": false
+      },
+      "agent": {
+        "seconds": 19.91986,
+        "correct": 2,
+        "refused": false
+      },
+      "rewrites": 0
+    },
+    {
+      "id": "q4",
+      "answerable": true,
+      "rag": {
+        "seconds": 14.7248,
+        "correct": 0,
+        "refused": true
+      },
+      "agent": {
+        "seconds": 35.94152,
+        "correct": 2,
+        "refused": false
+      },
+      "rewrites": 1
+    },
+    {
+      "id": "q5",
+      "answerable": true,
+      "rag": {
+        "seconds": 11.04191,
+        "correct": 2,
+        "refused": false
+      },
+      "agent": {
+        "seconds": 19.99237,
+        "correct": 2,
+        "refused": false
+      },
+      "rewrites": 0
+    },
+    {
+      "id": "q6",
+      "answerable": true,
+      "rag": {
+        "seconds": 14.36792,
+        "correct": 2,
+        "refused": false
+      },
+      "agent": {
+        "seconds": 14.91783,
+        "correct": 2,
+        "refused": false
+      },
+      "rewrites": 0
+    },
+    {
+      "id": "q7",
+      "answerable": true,
+      "rag": {
+        "seconds": 8.9043,
+        "correct": 2,
+        "refused": false
+      },
+      "agent": {
+        "seconds": 15.79006,
+        "correct": 2,
+        "refused": false
+      },
+      "rewrites": 0
+    }
+  ]
+}

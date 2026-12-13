@@ -132,3 +132,4 @@ architecture-notes.md
 # Локальные артефакты eval; ID привязаны к тестовому тенанту и меняются при переиндексации
 /eval/data/candidates.jsonl
 /eval/data/document_ids.json
+/eval/.agent-dev/

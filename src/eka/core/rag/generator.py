@@ -113,11 +113,32 @@ class OpenAIGenerator:
     # ──────────────────────────────────────────────
 
     def _sync_generate(self, query: str, chunks: list[RetrievedChunk]) -> str:
+        return self._sync_complete(self._build_payload(query, chunks, stream=False))
+
+    async def complete(self, system: str, prompt: str, *, json_mode: bool = False) -> str:
+        """Run an agent instruction through the configured chat provider."""
+        payload = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": prompt},
+            ],
+            "temperature": 0,
+            "max_tokens": settings.LLM_MAX_TOKENS,
+            "stream": False,
+        }
+        if json_mode and (
+            settings.LLM_PROVIDER == "ollama" or self.model == "nvidia/nemotron-3.5-super-vl:free"
+        ):
+            payload["response_format"] = {"type": "json_object"}
+        return await asyncio.to_thread(self._sync_complete, payload)
+
+    def _sync_complete(self, payload: dict) -> str:
         try:
             response = requests.post(
                 url=f"{self.base_url}/chat/completions",
                 headers=self._get_headers(),
-                data=json.dumps(self._build_payload(query, chunks, stream=False)),
+                data=json.dumps(payload),
                 timeout=settings.LLM_TIMEOUT_SECONDS,
             )
         except requests.Timeout as exc:

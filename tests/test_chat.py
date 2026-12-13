@@ -1,12 +1,71 @@
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, call
+from uuid import uuid4
 
 import pytest
 
+from eka.config import settings
 from eka.core.rag.generator import LLMProviderError, LLMProviderTimeoutError
+from eka.core.rag.pipeline import RAGQueryPipeline
+from eka.core.rag.retriever import RetrievedChunk
 from eka.deps import get_rag_pipeline
 from eka.main import app
 
 from .conftest import auth_headers, create_tenant, create_user
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("scenario", ["rewrite", "refuse", "baseline"])
+async def test_chat_agent_routes(client, regular_user, user_headers, monkeypatch, stream, scenario):
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "dummy")
+    pipeline = RAGQueryPipeline()
+    app.dependency_overrides[get_rag_pipeline] = lambda: pipeline
+    tenant = regular_user.tenant_id
+    first = [RetrievedChunk("1", uuid4(), tenant, "Первый", 0.9)]
+    second = [RetrievedChunk("2", uuid4(), tenant, "Второй", 0.8)]
+    search = AsyncMock(side_effect=[first, second, second])
+    monkeypatch.setattr(pipeline.retriever, "retrieve", search)
+    no = '{"sufficient": false}'
+    verdicts = {
+        "rewrite": [no, "Уточнение", '{"sufficient": true}'],
+        "refuse": [no, "Уточнение", no, "Ещё раз", no],
+        "baseline": [],
+    }
+    complete = AsyncMock(side_effect=verdicts[scenario])
+    monkeypatch.setattr(pipeline.generator, "complete", complete)
+    generate = AsyncMock(return_value="Ответ")
+    monkeypatch.setattr(pipeline.generator, "generate", generate)
+
+    async def tokens(query, chunks):
+        yield "От"
+        yield "вет"
+
+    generate_stream = MagicMock(side_effect=tokens)
+    monkeypatch.setattr(pipeline.generator, "generate_stream", generate_stream)
+    params = {"query": "Вопрос"}
+    if scenario == "baseline":
+        params["agent"] = "false"
+    response = await client.post(
+        "/api/v1/chat/stream" if stream else "/api/v1/chat", params=params, headers=user_headers
+    )
+    assert response.status_code == 200
+    queries = ["Вопрос", "Уточнение", "Ещё раз"]
+    count = {"baseline": 1, "rewrite": 2, "refuse": 3}[scenario]
+    assert search.await_args_list == [call(q, tenant) for q in queries[:count]]
+    assert complete.await_count == len(verdicts[scenario])
+    refused = scenario == "refuse"
+    if stream:
+        body = "В документах нет ответа" if refused else "От\n\ndata: вет"
+        assert response.text == f"data: {body}\n\ndata: [DONE]\n\n"
+    else:
+        assert response.json() == {
+            "query": "Вопрос",
+            "answer": "В документах нет ответа" if refused else "Ответ",
+        }
+    expected = first if scenario == "baseline" else second
+    assert generate.await_args_list == ([] if stream or refused else [call("Вопрос", expected)])
+    assert generate_stream.call_args_list == (
+        [] if not stream or refused else [call("Вопрос", expected)]
+    )
 
 
 @pytest.mark.asyncio
@@ -30,6 +89,7 @@ async def test_chat_endpoint_success(client, regular_user, user_headers):
     mock_pipeline.chat.assert_called_once_with(
         query="Как дела?",
         tenant_id=regular_user.tenant_id,
+        agent=True,
     )
 
 

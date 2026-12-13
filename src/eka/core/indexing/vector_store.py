@@ -1,4 +1,6 @@
 import logging
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
 
 from qdrant_client import AsyncQdrantClient
 from qdrant_client.models import (
@@ -16,6 +18,19 @@ from eka.config import get_settings
 logger = logging.getLogger(__name__)
 
 _client: AsyncQdrantClient | None = None
+_local_client: ContextVar[AsyncQdrantClient | None] = ContextVar("local_qdrant", default=None)
+
+
+@asynccontextmanager
+async def isolated_qdrant():
+    """Keep clients created for a temporary event loop out of the API's pool."""
+    client = _create_client()
+    token = _local_client.set(client)
+    try:
+        yield
+    finally:
+        _local_client.reset(token)
+        await client.close()
 
 
 def _create_client() -> AsyncQdrantClient:
@@ -51,6 +66,8 @@ def get_qdrant() -> AsyncQdrantClient:
     Для Celery: клиент должен быть создан явно через reset_qdrant_for_task().
     """
     global _client
+    if (local := _local_client.get()) is not None:
+        return local
     if _client is None:
         # Это не должно происходить в FastAPI (lifespan создает клиент).
         # Но для Celery мы создаем клиента в reset_qdrant_for_task().

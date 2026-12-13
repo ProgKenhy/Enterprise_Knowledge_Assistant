@@ -122,6 +122,50 @@ RSA-ключи для JWT (RS256) генерируются при первом �
 
 ---
 
+### Чат с агентом LangGraph
+
+После индексации документа откройте [Swagger](http://localhost:8000/docs),
+авторизуйтесь и вызовите `POST /api/v1/chat` с вопросом в поле `query`.
+Для потокового ответа используйте `POST /api/v1/chat/stream`.
+
+```bash
+curl -X POST -G http://localhost:8000/api/v1/chat \
+  -H "Authorization: Bearer $TOKEN" \
+  --data-urlencode "query=Что возвращает LEFT JOIN при отсутствии совпадения?"
+```
+
+По умолчанию агент проверяет найденный контекст. Если данных мало, он
+до двух раз меняет формулировку и повторяет поиск. Если ответа по-прежнему
+нет, возвращает «В документах нет ответа». Проверки увеличивают время до
+первого токена. Для однопроходного поиска передайте `agent=false`.
+
+#### Обычный RAG и агент на dev — промежуточный результат
+
+OpenRouter исчерпал дневную квоту бесплатных вызовов (HTTP 429).
+Сравнимы **7 из 42 вопросов** (q1–q7), все с ответом в корпусе. Для q9
+получен только обычный ответ, он исключён. Прирост на всём dev и поведение
+на семи вопросах без ответа пока неизвестны.
+
+| Метрика | Обычный RAG | Агент |
+|---|---:|---:|
+| Полное совпадение по смыслу с эталоном | 6/7 | 7/7 |
+| Ложные отказы | 1 | 0 |
+| Среднее время ответа | 13,76 с | 21,02 с |
+| Медиана | 14,37 с | 19,92 с |
+| p95 (при семи замерах совпадает с максимумом) | 20,41 с | 35,94 с |
+
+На q4 агент после одного повторного поиска объяснил требование целочисленного
+коэффициента в конгруэнтном методе. Обычный RAG отказался. На остальных
+шести вопросах оценки совпали. Агент был медленнее в 6 из 7 пар, в среднем
+на **7,27 с (+53%)**.
+
+Оба режима использовали `nvidia/nemotron-3.5-super-vl:free` через OpenRouter
+при температуре 0 и один индекс с реранкером. Замер от начала поиска до
+полного ответа после прогрева поиска, без HTTP-обвязки FastAPI. Одновременно
+обрабатывались два вопроса, порядок режимов чередовался. Ответы сверены
+с эталонами по смыслу. [Данные по вопросам](eval/results/agent/dev_partial.json)
+и [код сравнения](eval/compare_agent.py).
+
 ## 🛠 Стек
 
 | Категория | Технологии |
@@ -144,31 +188,8 @@ cd Enterprise_Knowledge_Assistant
 cp .env.example .env
 ```
 
-По умолчанию приложение использует OpenRouter. После копирования `.env.example`
-в `.env` обязательно укажи идентификатор модели и ключ OpenRouter:
-
-```env
-LLM_MODEL=идентификатор-модели-в-OpenRouter
-OPENAI_API_KEY=sk-or-v1-ваш-ключ
-```
-
-Замени `идентификатор-модели-в-OpenRouter` на модель, доступную в твоём аккаунте
-OpenRouter. Модель не задана по умолчанию, чтобы приложение не выбирало устаревшую
-или недоступную модель.
-
-Провайдер и адрес API по умолчанию заданы отдельно в `src/eka/config.py`:
-
-```python
-LLM_PROVIDER: str = "openrouter"
-OPENAI_BASE_URL: str | None = "https://openrouter.ai/api/v1"
-```
-
-`LLM_MODEL` указывается в `.env`; остальные значения в блоке выше относятся к
-`config.py`.
-
-`OPENAI_API_KEY` — имя настройки для OpenAI-совместимого API: укажи здесь ключ
-OpenRouter, не ключ OpenAI/ChatGPT. Он нужен для генерации ответов, но не для
-embeddings — они считаются локально.
+В `.env` укажите `LLM_MODEL` и `OPENAI_API_KEY` для OpenRouter.
+При запросах к внешней модели ей передаются вопрос и фрагменты документов.
 
 ```bash
 docker compose up -d --build
@@ -274,31 +295,8 @@ poetry run pytest -v
 
 #### Запустить оценку на своём корпусе
 
-1. Положи документы в `eval/corpus/`:
-2. Измени evaluation-настройки в корневой `.env`:
-
-```env
-# Eval-скрипты запускаются с хоста через опубликованные порты.
-EVAL_API_BASE_URL=http://localhost:8000
-EVAL_EXPECTED_TENANT_ID=your-test-tenant-id
-EVAL_USERNAME=eval-admin@example.test
-EVAL_PASSWORD=your-test-password
-EVAL_QDRANT_URL=http://localhost:6333
-
-EVAL_LLM_BASE_URL=http://localhost:11434/v1
-EVAL_LLM_MODEL=qwen2.5:7b
-EVAL_LLM_API_KEY=ollama
-EVAL_LLM_JSON_MODE=true
-
-EVAL_ANSWER_BASE_URL=https://openrouter.ai/api/v1
-EVAL_ANSWER_MODEL=google/gemma-3-27b-it
-EVAL_ANSWER_API_KEY=your-openrouter-api-key
-EVAL_ANSWER_MAX_TOKENS=2048
-
-EVAL_JUDGE_BASE_URL=https://openrouter.ai/api/v1
-EVAL_JUDGE_MODEL=openai/gpt-4o-mini
-EVAL_JUDGE_API_KEY=your-openrouter-api-key
-```
+Поместите документы в `eval/corpus/` и заполните параметры `EVAL_*`
+по образцу [.env.example](.env.example). Подробнее в [инструкции](eval/README.md).
 
 Для генерации вопросов текст корпуса отправляется на указанный LLM endpoint.
 Используй одобренный провайдер или локальный endpoint.

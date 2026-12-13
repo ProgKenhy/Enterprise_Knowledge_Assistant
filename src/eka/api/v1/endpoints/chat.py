@@ -17,16 +17,18 @@ chat_router = APIRouter()
 @chat_router.post("")
 async def chat(
     query: str,
+    agent: bool = True,
     current_user: User = Depends(get_user_by_token),
     pipeline: RAGQueryPipeline = Depends(get_rag_pipeline),
 ):
     """
-    Обычный RAG-чат. Возвращает полный ответ после генерации.
+    Агент проверяет контекст и при необходимости повторяет поиск до двух раз.
+    agent=false включает однопроходный RAG.
     """
     logger.info(f"Chat request from user {current_user.id}, tenant {current_user.tenant_id}")
 
     try:
-        answer = await pipeline.chat(query=query, tenant_id=current_user.tenant_id)
+        answer = await pipeline.chat(query=query, tenant_id=current_user.tenant_id, agent=agent)
     except LLMProviderTimeoutError as exc:
         logger.warning("LLM provider timed out for user %s", current_user.id)
         raise HTTPException(
@@ -46,17 +48,19 @@ async def chat(
 @chat_router.post("/stream")
 async def chat_stream(
     query: str,
+    agent: bool = True,
     current_user: User = Depends(get_user_by_token),
     pipeline: RAGQueryPipeline = Depends(get_rag_pipeline),
 ):
     """
-    Потоковый RAG-чат (Server-Sent Events).
-    Идеально для фронтенда: токены прилетают по мере генерации.
+    Потоковый ответ (SSE) после проверки контекста. agent=false отключает проверку.
     """
 
     async def event_generator():
         try:
-            async for token in pipeline.chat_stream(query=query, tenant_id=current_user.tenant_id):
+            async for token in pipeline.chat_stream(
+                query=query, tenant_id=current_user.tenant_id, agent=agent
+            ):
                 # Формат SSE: каждый кусок текста должен начинаться с "data: "
                 yield f"data: {token}\n\n"
 
