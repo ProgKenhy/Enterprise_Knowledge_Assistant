@@ -69,18 +69,18 @@ async def test_rewrite_preserves_tenant_and_original_question(pipeline, monkeypa
 @pytest.mark.parametrize(
     "grade", ['{"sufficient": false}', "invalid", '{"sufficient": "true"}', "[]"]
 )
-async def test_refuse_after_two_rewrites(pipeline, monkeypatch, grade):
+async def test_refuse_after_one_rewrite(pipeline, monkeypatch, grade):
     tenant = uuid4()
     chunks = [RetrievedChunk("1", uuid4(), tenant, "Текст", 0.8)]
     retrieve = AsyncMock(return_value=chunks)
-    complete = AsyncMock(side_effect=[grade, "второй", grade, "третий", grade])
+    complete = AsyncMock(side_effect=[grade, "второй", grade])
     generate = AsyncMock()
     monkeypatch.setattr(pipeline, "search", retrieve)
     monkeypatch.setattr(pipeline.generator, "complete", complete)
     monkeypatch.setattr(pipeline.generator, "generate", generate)
     result = await build_graph(pipeline).ainvoke({"tenant_id": str(tenant), "question": "первый"})
-    assert retrieve.await_args_list == [call(q, tenant) for q in ("первый", "второй", "третий")]
-    assert result["attempts"] == 2
+    assert retrieve.await_args_list == [call(q, tenant) for q in ("первый", "второй")]
+    assert result["attempts"] == 1
     assert result["answer"] == "В документах нет ответа"
     assert result["sufficient"] is False
     generate.assert_not_awaited()
@@ -88,7 +88,11 @@ async def test_refuse_after_two_rewrites(pipeline, monkeypatch, grade):
 
 @pytest.mark.parametrize(
     ("provider", "model"),
-    [("ollama", "qwen2.5:1.5b"), ("openrouter", "nvidia/nemotron-3.5-super-vl:free")],
+    [
+        ("openai", "gpt-6-luna"),
+        ("ollama", "qwen2.5:1.5b"),
+        ("openrouter", "nvidia/nemotron-3.5-super-vl:free"),
+    ],
 )
 async def test_last_retry_can_still_generate(pipeline, monkeypatch, provider, model):
     tenant = uuid4()
@@ -96,12 +100,11 @@ async def test_last_retry_can_still_generate(pipeline, monkeypatch, provider, mo
     monkeypatch.setattr(pipeline, "search", AsyncMock(return_value=chunks))
     monkeypatch.setattr(settings, "LLM_PROVIDER", provider)
     monkeypatch.setattr(pipeline.generator, "model", model)
+    monkeypatch.setattr(pipeline.generator, "base_url", "https://test.api/v1")
     complete = Mock(
         side_effect=[
             "invalid",
             "второй",
-            '{"sufficient": false}',
-            "третий",
             '{"sufficient": true}',
             "Ответ",
         ]
@@ -109,10 +112,10 @@ async def test_last_retry_can_still_generate(pipeline, monkeypatch, provider, mo
     monkeypatch.setattr(pipeline.generator, "_sync_complete", complete)
     result = await build_graph(pipeline).ainvoke({"tenant_id": str(tenant), "question": "первый"})
     assert result["answer"] == "Ответ"
-    assert result["attempts"] == 2
-    assert pipeline.search.await_count == 3
+    assert result["attempts"] == 1
+    assert pipeline.search.await_count == 2
     for index, request in enumerate(complete.call_args_list):
-        assert ("response_format" in request.args[0]) == (index in (0, 2, 4))
+        assert ("response_format" in request.args[0]) == (index in (0, 2))
 
 
 @pytest.mark.parametrize("stage", ["grade", "rewrite", "generate"])

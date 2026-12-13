@@ -4,13 +4,15 @@ from unittest.mock import MagicMock, patch
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
+from redis.asyncio import Redis
 from sqlalchemy import NullPool
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from testcontainers.postgres import PostgresContainer
+from testcontainers.redis import RedisContainer
 
 from eka.config import settings
 from eka.db.models import Base, Tenant, User, UserRole
-from eka.deps import get_db_session
+from eka.deps import get_db_session, get_redis_client
 from eka.main import app
 from eka.services.auth import get_password_hash
 from eka.services.token import create_token_pair
@@ -18,6 +20,23 @@ from eka.services.token import create_token_pair
 # ──────────────────────────────────────────────
 # Тестовая БД
 # ──────────────────────────────────────────────
+
+
+@pytest.fixture(scope="session")
+def redis_container():
+    with RedisContainer("redis:7-alpine") as container:
+        yield container
+
+
+@pytest_asyncio.fixture
+async def pending_redis(redis_container):
+    async with Redis(
+        host=redis_container.get_container_host_ip(),
+        port=int(redis_container.get_exposed_port(6379)),
+    ) as redis:
+        app.dependency_overrides[get_redis_client] = lambda: redis
+        yield redis
+        app.dependency_overrides.pop(get_redis_client, None)
 
 
 @pytest.fixture(scope="session")

@@ -1,4 +1,5 @@
 import io
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 from eka.db.models import UserRole
@@ -333,7 +334,9 @@ class TestReindexDocument:
 
 
 class TestDeleteDocument:
-    async def test_admin_can_delete(self, client, admin_headers):
+    async def test_admin_can_delete(self, client, admin_headers, pending_redis, monkeypatch):
+        delete_vectors = AsyncMock()
+        monkeypatch.setattr("eka.repositories.document.delete_document_vectors", delete_vectors)
         upload = await client.post(
             "/api/v1/documents",
             files={"file": ("del.pdf", io.BytesIO(FAKE_PDF), "application/pdf")},
@@ -343,7 +346,16 @@ class TestDeleteDocument:
         doc_id = upload.json()["id"]
 
         response = await client.delete(f"/api/v1/documents/{doc_id}", headers=admin_headers)
+        assert response.status_code == 202
+        delete_vectors.assert_not_awaited()
+        assert (
+            await client.get(f"/api/v1/documents/{doc_id}", headers=admin_headers)
+        ).status_code == 200
+        response = await client.post(
+            "/api/v1/agent/confirm", json={"token": response.json()["token"]}, headers=admin_headers
+        )
         assert response.status_code == 204
+        delete_vectors.assert_awaited_once()
 
         # Проверяем что документа больше нет
         get_response = await client.get(f"/api/v1/documents/{doc_id}", headers=admin_headers)

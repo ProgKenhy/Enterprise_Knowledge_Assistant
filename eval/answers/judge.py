@@ -14,7 +14,9 @@ import requests
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "src"))
 
+from eka.core.chat_options import chat_options  # noqa: E402
 from eval.env import load_eval_env  # noqa: E402
 
 JUDGE_PROMPT = """Ты проверяешь ответ RAG-системы.
@@ -96,9 +98,8 @@ def judge_one(
             headers={"Authorization": f"Bearer {api_key}"} if api_key else {},
             json={
                 "model": model,
-                "temperature": 0,
+                **chat_options(base_url, 0, json_mode=True),
                 "messages": messages,
-                "response_format": {"type": "json_object"},
             },
             timeout=timeout,
         )
@@ -195,7 +196,7 @@ def main() -> int:
         **metadata,
         "judged_at": dt.datetime.now(dt.UTC).isoformat(),
         "judge_model": model,
-        "judge_temperature": 0,
+        "judge_temperature": chat_options(base_url, 0).get("temperature"),
     }
     metrics = summarize(judged)
     output.parent.mkdir(parents=True, exist_ok=True)

@@ -7,6 +7,8 @@ from fastapi import HTTPException, UploadFile, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from eka.config import settings
+from eka.core.indexing.pipeline import delete_document_vectors
 from eka.db.models import Document, DocumentStatus
 from eka.services.document import (
     _get_upload_dir,
@@ -71,9 +73,16 @@ async def delete_document(
 ) -> None:
     """
     Удаляет документ из БД и файл с диска.
-    Векторы из Qdrant будут удалены отдельной Celery-задачей (шаг 7).
+    Перед удалением файла очищает векторы документа в Qdrant.
     """
-    document = await get_document_or_404(document_id, tenant_id, db)
+    document = await db.scalar(
+        select(Document)
+        .where(Document.id == document_id, Document.tenant_id == tenant_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if not document:
+        raise HTTPException(404, "Document not found")
 
     # Нельзя удалять документ пока он индексируется
     if document.status == DocumentStatus.processing:
@@ -81,6 +90,8 @@ async def delete_document(
             status_code=status.HTTP_409_CONFLICT,
             detail="Cannot delete document while it is being processed",
         )
+
+    await delete_document_vectors(settings.QDRANT_COLLECTION, document_id, tenant_id)
 
     # Удаляем физический файл если есть
     if document.file_path and Path(document.file_path).exists():

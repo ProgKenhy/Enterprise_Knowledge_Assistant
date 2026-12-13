@@ -262,3 +262,18 @@ def test_ollama_does_not_require_api_key():
         generator = OpenAIGenerator()
 
     assert "Authorization" not in generator._get_headers()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("host", ["api.shupp.ru", "api.shugg.ru"])
+async def test_shupp_omits_unsupported_options(generator, mock_chunks, host):
+    generator.base_url = f"https://{host}/v1"
+    with patch.object(generator, "_sync_complete", return_value='{"sufficient":true}') as complete:
+        await generator.complete("JSON", "Вопрос", json_mode=True)
+    for payload in (
+        complete.call_args.args[0],
+        generator._build_payload("Вопрос", mock_chunks),
+        generator._build_payload("Вопрос", mock_chunks, stream=True),
+    ):
+        assert "temperature" not in payload
+        assert "response_format" not in payload

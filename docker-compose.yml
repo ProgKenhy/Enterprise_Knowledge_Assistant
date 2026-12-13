@@ -6,6 +6,8 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
+      # The bundled Redis service runs without requirepass.
+      - REDIS_PASSWORD=
       - FASTEMBED_CACHE_PATH=/app/.cache/fastembed
     ports:
       - "8000:8000"

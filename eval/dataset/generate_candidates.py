@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "src"))
 
+from eka.core.chat_options import chat_options  # noqa: E402
 from eval.env import load_eval_env  # noqa: E402
 
 PROMPT = """Ты составляешь тест для RAG-системы. Ниже фрагмент документа.
@@ -105,7 +106,7 @@ def _request_candidate(
     for retry_number in range(MAX_RATE_LIMIT_RETRIES + 1):
         request_body: dict[str, Any] = {
             "model": model,
-            "temperature": 0.2,
+            **chat_options(api_root, 0.2, json_mode=json_mode),
             "messages": [
                 {
                     "role": "user",
@@ -113,8 +114,6 @@ def _request_candidate(
                 }
             ],
         }
-        if json_mode:
-            request_body["response_format"] = {"type": "json_object"}
         response = requests.post(
             f"{api_root.rstrip('/')}/chat/completions",
             headers={"Authorization": f"Bearer {api_key}"},

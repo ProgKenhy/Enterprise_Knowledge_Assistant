@@ -22,15 +22,18 @@ async def test_chat_agent_routes(client, regular_user, user_headers, monkeypatch
     tenant = regular_user.tenant_id
     first = [RetrievedChunk("1", uuid4(), tenant, "Первый", 0.9)]
     second = [RetrievedChunk("2", uuid4(), tenant, "Второй", 0.8)]
-    search = AsyncMock(side_effect=[first, second, second])
+    search = AsyncMock(side_effect=[first, second])
     monkeypatch.setattr(pipeline.retriever, "retrieve", search)
     no = '{"sufficient": false}'
     verdicts = {
         "rewrite": [no, "Уточнение", '{"sufficient": true}'],
-        "refuse": [no, "Уточнение", no, "Ещё раз", no],
+        "refuse": [no, "Уточнение", no],
         "baseline": [],
     }
-    complete = AsyncMock(side_effect=verdicts[scenario])
+    replies = verdicts[scenario]
+    if scenario != "baseline":
+        replies.insert(0, '{"action":"search_kb"}')
+    complete = AsyncMock(side_effect=replies)
     monkeypatch.setattr(pipeline.generator, "complete", complete)
     generate = AsyncMock(return_value="Ответ")
     monkeypatch.setattr(pipeline.generator, "generate", generate)
@@ -41,16 +44,15 @@ async def test_chat_agent_routes(client, regular_user, user_headers, monkeypatch
 
     generate_stream = MagicMock(side_effect=tokens)
     monkeypatch.setattr(pipeline.generator, "generate_stream", generate_stream)
-    params = {"query": "Вопрос"}
-    if scenario == "baseline":
-        params["agent"] = "false"
+    path = "/api/v1/chat" if scenario == "baseline" else "/api/v1/agent/chat"
     response = await client.post(
-        "/api/v1/chat/stream" if stream else "/api/v1/chat", params=params, headers=user_headers
+        path + ("/stream" if stream else ""),
+        params={"query": "Вопрос"},
+        headers=user_headers,
     )
     assert response.status_code == 200
-    queries = ["Вопрос", "Уточнение", "Ещё раз"]
-    count = {"baseline": 1, "rewrite": 2, "refuse": 3}[scenario]
-    assert search.await_args_list == [call(q, tenant) for q in queries[:count]]
+    queries = ["Вопрос"] if scenario == "baseline" else ["Вопрос", "Уточнение"]
+    assert search.await_args_list == [call(q, tenant) for q in queries]
     assert complete.await_count == len(verdicts[scenario])
     refused = scenario == "refuse"
     if stream:
@@ -89,7 +91,8 @@ async def test_chat_endpoint_success(client, regular_user, user_headers):
     mock_pipeline.chat.assert_called_once_with(
         query="Как дела?",
         tenant_id=regular_user.tenant_id,
-        agent=True,
+        agent=False,
+        context=None,
     )
 
 
@@ -196,3 +199,32 @@ async def test_chat_endpoint_strict_tenant_isolation(
 
     assert call_kwargs["tenant_id"] == regular_user.tenant_id
     assert call_kwargs["tenant_id"] != tenant_b.id
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("agent", [False, True])
+async def test_chat_mode_selected_by_path(client, user_headers, regular_user, stream, agent):
+    pipeline = MagicMock()
+    pipeline.chat = AsyncMock(return_value="Ответ")
+
+    async def tokens(**kwargs):
+        yield "Ответ"
+
+    pipeline.chat_stream.side_effect = tokens
+    app.dependency_overrides[get_rag_pipeline] = lambda: pipeline
+    path = "/api/v1/agent/chat" if agent else "/api/v1/chat"
+    path += "/stream" if stream else ""
+    params = app.openapi()["paths"][path]["post"]["parameters"]
+    assert "agent" not in {p["name"] for p in params}
+    response = await client.post(
+        path, params={"query": "Вопрос", "agent": not agent}, headers=user_headers
+    )
+    assert response.status_code == 200
+    assert "Ответ" in response.text
+    kwargs = (pipeline.chat_stream if stream else pipeline.chat).call_args.kwargs
+    assert kwargs["agent"] is agent
+    assert kwargs["tenant_id"] == regular_user.tenant_id
+    if agent:
+        assert kwargs["context"].user.id == regular_user.id
+    else:
+        assert kwargs["context"] is None

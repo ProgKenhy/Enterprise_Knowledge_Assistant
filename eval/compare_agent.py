@@ -13,11 +13,25 @@ from uuid import UUID
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from eka.agent.graph import MAX_ATTEMPTS  # noqa: E402
 from eka.config import settings  # noqa: E402
+from eka.core.chat_options import chat_options  # noqa: E402
 from eka.core.indexing.vector_store import close_qdrant  # noqa: E402
 from eka.core.rag.generator import LLMProviderError  # noqa: E402
 from eka.core.rag.pipeline import RAGQueryPipeline  # noqa: E402
 from eval.env import load_eval_env  # noqa: E402
+
+
+class BenchmarkPipeline(RAGQueryPipeline):
+    """Keep only one CPU reranking batch in memory while LLM requests overlap."""
+
+    def __init__(self):
+        super().__init__()
+        self.search_lock = asyncio.Lock()
+
+    async def search(self, query, tenant_id):
+        async with self.search_lock:
+            return await super().search(query, tenant_id)
 
 
 async def measure(pipeline, question, tenant, agent):
@@ -42,7 +56,7 @@ async def measure(pipeline, question, tenant, agent):
     }
 
 
-async def run(out: Path):
+async def run(out: Path, workers: int = 2):
     load_eval_env(ROOT / ".env")
     settings.QDRANT_URL = os.environ["EVAL_QDRANT_URL"]
     mapping = json.loads((ROOT / "eval/data/document_ids.json").read_text())
@@ -50,15 +64,20 @@ async def run(out: Path):
     dataset = ROOT / "eval/data/dataset.jsonl"
     with dataset.open(encoding="utf-8") as source:
         dev = [q for q in map(json.loads, source) if q["split"] == "dev"]
-    pipeline = RAGQueryPipeline()
+    pipeline = BenchmarkPipeline()
     meta = {
         "model": settings.LLM_MODEL,
-        "temperature": settings.LLM_TEMPERATURE,
+        "temperature": chat_options(pipeline.generator.base_url, settings.LLM_TEMPERATURE).get(
+            "temperature"
+        ),
         "dataset": hashlib.sha256(dataset.read_bytes()).hexdigest(),
         "collection": settings.QDRANT_COLLECTION,
         "reranker": settings.RERANKER_MODEL if settings.RERANKER_ENABLED else None,
         "top_k": [settings.RETRIEVAL_TOP_K, settings.RERANK_TOP_K],
-        "workers": 2,
+        "workers": workers,
+        "parallel_searches": 1,
+        "max_attempts": MAX_ATTEMPTS,
+        "base_url": pipeline.generator.base_url,
     }
     out.mkdir(mode=0o700, parents=True, exist_ok=True)
     config = out / "config.json"
@@ -101,7 +120,11 @@ async def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
     try:
-        await run(parser.parse_args().out)
+        parser.add_argument("--workers", type=int, default=2)
+        args = parser.parse_args()
+        if args.workers < 1:
+            parser.error("--workers must be positive")
+        await run(args.out, args.workers)
     finally:
         await close_qdrant()
 

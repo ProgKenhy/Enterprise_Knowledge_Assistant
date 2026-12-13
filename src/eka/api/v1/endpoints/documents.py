@@ -2,18 +2,19 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from eka.db.models import DocumentStatus, User, UserRole
-from eka.deps import get_db_session, get_user_by_token, require_role
+from eka.deps import get_db_session, get_redis_client, get_user_by_token, require_role
 from eka.repositories.document import (
-    delete_document,
     get_document_or_404,
     get_documents,
     queue_document_reindex,
     upload_document,
 )
 from eka.schemas.document import DocumentListResponse, DocumentResponse
+from eka.services.confirmation import PendingDelete, request_delete
 from eka.tasks.indexing import index_document
 
 documents_router = APIRouter()
@@ -149,22 +150,14 @@ async def reindex_document_endpoint(
 
 @documents_router.delete(
     "/{document_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
-    summary="Удалить документ",
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Запросить подтверждение удаления документа",
 )
 async def delete_document_endpoint(
     document_id: UUID,
     current_user: Annotated[User, Depends(require_role(UserRole.admin, UserRole.superadmin))],
     db: Annotated[AsyncSession, Depends(get_db_session)],
-):
-    """
-    Удаляет документ из БД и файл с диска.
-    Статус `processing` блокирует удаление.
-    Векторы из Qdrant будут очищены на шаге 7.
-    """
-    await delete_document(
-        document_id=document_id,
-        tenant_id=current_user.tenant_id,
-        db=db,
-    )
-    await db.commit()
+    redis: Annotated[Redis, Depends(get_redis_client)],
+) -> PendingDelete:
+    """Для завершения вызовите POST /api/v1/agent/confirm."""
+    return await request_delete(document_id, current_user, db, redis)

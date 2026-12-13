@@ -25,6 +25,22 @@ settings = get_settings()
 BATCH_SIZE = 64
 
 
+async def delete_document_vectors(collection: str, document_id: UUID, tenant_id: UUID):
+    """Remove only points matching both the document and its tenant."""
+    await get_qdrant().delete(
+        collection_name=collection,
+        points_selector=FilterSelector(
+            filter=Filter(
+                must=[
+                    FieldCondition(key="document_id", match=MatchValue(value=str(document_id))),
+                    FieldCondition(key="tenant_id", match=MatchValue(value=str(tenant_id))),
+                ]
+            )
+        ),
+        wait=True,
+    )
+
+
 class IndexingPipeline:
     """
     Оркестратор индексирования: связывает все компоненты.
@@ -138,31 +154,7 @@ class IndexingPipeline:
         return len(points)
 
     async def delete_document(self, document_id: UUID, tenant_id: UUID):
-        """
-        Удаляет все точки документа из Qdrant.
-        """
-        qdrant = get_qdrant()
-
-        # Оборачиваем Filter в FilterSelector для строгого соответствия API Qdrant
-        await qdrant.delete(
-            collection_name=self.collection,
-            points_selector=FilterSelector(
-                filter=Filter(
-                    must=[
-                        FieldCondition(
-                            key="document_id",
-                            match=MatchValue(value=str(document_id)),
-                        ),
-                        FieldCondition(
-                            key="tenant_id",
-                            match=MatchValue(value=str(tenant_id)),
-                        ),
-                    ]
-                )
-            ),
-        )
-
-        logger.info("Deleted vectors for document %s", document_id)
+        await delete_document_vectors(self.collection, document_id, tenant_id)
 
     async def _upsert_batched(
         self,

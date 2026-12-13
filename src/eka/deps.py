@@ -5,6 +5,7 @@ from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
@@ -17,6 +18,11 @@ from eka.services.token import decode_token
 
 settings = get_settings()
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_PREFIX}/auth/token")
+
+
+async def get_redis_client() -> AsyncGenerator[Redis, None]:
+    async with Redis.from_url(settings.redis_url) as redis:
+        yield redis
 
 
 async def get_db_session(request: Request) -> AsyncGenerator[AsyncSession, None]:

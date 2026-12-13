@@ -8,6 +8,7 @@ from collections.abc import AsyncGenerator
 import requests
 
 from eka.config import get_settings
+from eka.core.chat_options import chat_options
 from eka.core.rag.retriever import RetrievedChunk, prepare_generation_context
 
 logger = logging.getLogger(__name__)
@@ -99,7 +100,7 @@ class OpenAIGenerator:
                     "content": f"Контекст:\n{context}\n\nВопрос: {query}",
                 },
             ],
-            "temperature": settings.LLM_TEMPERATURE,
+            **chat_options(self.base_url, settings.LLM_TEMPERATURE),
             "max_tokens": settings.LLM_MAX_TOKENS,
             "stream": stream,
         }
@@ -123,14 +124,14 @@ class OpenAIGenerator:
                 {"role": "system", "content": system},
                 {"role": "user", "content": prompt},
             ],
-            "temperature": 0,
             "max_tokens": settings.LLM_MAX_TOKENS,
             "stream": False,
         }
-        if json_mode and (
-            settings.LLM_PROVIDER == "ollama" or self.model == "nvidia/nemotron-3.5-super-vl:free"
-        ):
-            payload["response_format"] = {"type": "json_object"}
+        use_json = json_mode and (
+            settings.LLM_PROVIDER in {"openai", "ollama"}
+            or self.model == "nvidia/nemotron-3.5-super-vl:free"
+        )
+        payload.update(chat_options(self.base_url, 0, json_mode=use_json))
         return await asyncio.to_thread(self._sync_complete, payload)
 
     def _sync_complete(self, payload: dict) -> str:

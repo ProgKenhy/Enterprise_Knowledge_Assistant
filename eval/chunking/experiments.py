@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "src"))
 
 from eka.config import get_settings  # noqa: E402
+from eka.core.chat_options import chat_options  # noqa: E402
 from eka.core.indexing.pipeline import IndexingPipeline  # noqa: E402
 from eka.core.indexing.vector_store import close_qdrant, init_qdrant  # noqa: E402
 from eka.core.rag.generator import ANSWER_PROMPT_VERSION, OpenAIGenerator  # noqa: E402
@@ -303,7 +304,7 @@ async def run_experiments(args: argparse.Namespace) -> dict[str, Any]:
                     "answer_model": generator.model if generator is not None else None,
                     "answer_max_tokens": settings.LLM_MAX_TOKENS,
                     "judge_model": judge_model,
-                    "judge_temperature": 0,
+                    "judge_temperature": chat_options(judge_base_url, 0).get("temperature"),
                     "qdrant_collection": collection,
                     "parent_chunk_size": args.parent_size,
                     "child_chunk_size": child_size,
