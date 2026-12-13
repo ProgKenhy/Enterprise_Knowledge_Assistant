@@ -80,8 +80,30 @@ graph TD
 
 ## ⚡ Ключевые технические решения
 
-**Гибридный поиск с лексическим реранкингом**
-Dense (`paraphrase-multilingual-MiniLM-L12-v2`, 384 dim) + Sparse (BM25, sparse dim) объединяются через RRF, затем кандидаты дополнительно ранжируются по совпадениям с терминами запроса. Без тяжёлых Cross-Encoder моделей.
+**Гибридный поиск с опциональным cross-encoder реранкингом**
+Dense (`paraphrase-multilingual-MiniLM-L12-v2`, 384 dim) + Sparse (BM25, sparse dim) объединяются через RRF, затем кандидаты дополнительно ранжируются по совпадениям с терминами запроса. Cross-encoder включён по умолчанию через `RERANKER_ENABLED=true`, поскольку приоритет — качество поиска.
+
+Реранкинг добавляет задержку и требует около 1 GB памяти под модель. Если для
+конкретного deployment важнее latency/ресурсы, его можно выключить:
+
+```env
+RERANKER_ENABLED=false
+```
+
+В установленном `fastembed 0.8.0` `TextCrossEncoder.list_supported_models()` возвращает:
+
+| Модель | Лицензия | Размер | Язык/решение |
+| :--- | :--- | ---: | :--- |
+| `Xenova/ms-marco-MiniLM-L-6-v2` | Apache-2.0 | 0.08 GB | English, не подходит как русский default |
+| `Xenova/ms-marco-MiniLM-L-12-v2` | Apache-2.0 | 0.12 GB | English, не подходит как русский default |
+| `BAAI/bge-reranker-base` | MIT | 1.04 GB | выбранный коммерчески допустимый вариант; качество русского проверяется dev-замером |
+| `jinaai/jina-reranker-v1-tiny-en` | Apache-2.0 | 0.13 GB | English |
+| `jinaai/jina-reranker-v1-turbo-en` | Apache-2.0 | 0.15 GB | English |
+| `jinaai/jina-reranker-v2-base-multilingual` | CC-BY-NC-4.0 | 1.11 GB | multilingual, но non-commercial; не выбран для корпоративного default |
+
+`RETRIEVAL_TOP_K` — размер пула кандидатов после Qdrant/RRF, а единственный параметр
+результата cross-encoder — `RERANK_TOP_K` (сколько вернуть после reranking).
+Реранкер загружается лениво один раз, а CPU-инференс выполняется вне event loop.
 
 **Оптимизация памяти: ×20**
 `fastembed` (ONNX-инференс) вместо `transformers` + PyTorch — ~150 МБ против ~3 ГБ. Критично для деплоя на ограниченных ресурсах.
@@ -316,6 +338,44 @@ make eval-retrieval
 | dense | 0.6857 | 0.8286 | 0.6256 | 35 | 0.8000 | 0.8286 |
 | sparse | 0.7143 | 0.7143 | 0.5833 | 35 | 0.7714 | 0.8000 |
 | hybrid | 0.8571 | 0.8857 | 0.7140 | 35 | 0.9143 | 0.9143 |
+
+Контрольная точка B требует повторить этот же прогон с `--rerank` и сравнить
+результаты. Команды для двух режимов:
+
+```bash
+poetry run python -m eval.retrieval.run --tenant-id "$EVAL_TENANT_ID" \
+  --dataset eval/data/dataset.jsonl --document-ids eval/data/document_ids.json \
+  --mode hybrid --split dev --output eval/results/retrieval/dev/hybrid_no_rerank.json
+poetry run python -m eval.retrieval.run --tenant-id "$EVAL_TENANT_ID" \
+  --dataset eval/data/dataset.jsonl --document-ids eval/data/document_ids.json \
+  --mode hybrid --split dev --rerank --output eval/results/retrieval/dev/hybrid_rerank.json
+```
+
+| Режим | Hit@5 | MRR | Faithfulness | Correct | Статус |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| hybrid без cross-encoder | 0.8571 | 0.7140 | 0.9048 | 1.8095 | dev, n=35/42 |
+| hybrid с cross-encoder | 0.8857 | 0.7833 | — | — | dev retrieval, n=35 |
+
+Прирост reranker на retrieval dev: `+0.0286` Hit@5 и `+0.0693` MRR;
+Doc Hit@5 остался `0.9143`. Faithfulness и Correct для reranker ещё не
+перегенерировались через LLM judge, поэтому оставлены `—`, а не перенесены
+из baseline.
+
+Единичный контрольный прогон `test` без cross-encoder: `n=15`, Hit@5 `0.8667`,
+MRR `0.7500`, Doc Hit@5 `0.9333`. Результат сохранён в
+`eval/results/retrieval/test/hybrid.json`.
+
+Задержка именно шага cross-encoder измерена после одного cold-start вызова и 30
+прогретых повторов на 10 кандидатах (`BAAI/bge-reranker-base`, batch size по
+умолчанию FastEmbed):
+
+| Железо/ОС | Cold start | Warm p50 | Warm p95 |
+| :--- | ---: | ---: | ---: |
+| AMD Ryzen 5 5500U, 12 vCPU, 14 GiB RAM, Linux 7.3.8 | 6722 ms | 195.63 ms | 282.43 ms |
+
+Cold start в p95 не включён. Для Faithfulness/Correct с реранкером нужен отдельный
+LLM answer/judge-прогон; текущая таблица честно показывает только измеренные
+retrieval-метрики.
 
 #### Оценка ответов
 

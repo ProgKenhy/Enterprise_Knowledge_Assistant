@@ -7,6 +7,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastembed import SparseTextEmbedding, TextEmbedding
+from fastembed.rerank.cross_encoder import TextCrossEncoder
 from prometheus_client import Counter
 from qdrant_client import AsyncQdrantClient
 from qdrant_client.models import (
@@ -25,12 +26,46 @@ from eka.core.indexing.vector_store import get_qdrant
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+_reranker: TextCrossEncoder | None = None
+_reranker_model_name: str | None = None
 _WORD_PATTERN = re.compile(r"[^\W_]+", re.UNICODE)
 RAG_SEARCH_BRANCH_FAILURES = Counter(
     "rag_search_branch_failures_total",
     "Number of failed dense or sparse search branches",
     ["branch"],
 )
+
+
+def _get_reranker(name: str) -> TextCrossEncoder:
+    """Load one cross-encoder lazily and reuse it across requests."""
+    global _reranker, _reranker_model_name
+    if _reranker is None or _reranker_model_name != name:
+        logger.info("Loading reranker model: %s", name)
+        _reranker = TextCrossEncoder(model_name=name)
+        _reranker_model_name = name
+    return _reranker
+
+
+async def rerank(
+    query: str,
+    chunks: list["RetrievedChunk"],
+    model: str,
+    top_n: int,
+) -> list["RetrievedChunk"]:
+    """Score candidate chunks off the event loop and return the best ones."""
+    if not chunks or top_n <= 0:
+        return []
+
+    def _score() -> list[float]:
+        return list(_get_reranker(model).rerank(query, [chunk.text for chunk in chunks]))
+
+    scores = await asyncio.to_thread(_score)
+    if len(scores) != len(chunks):
+        raise RuntimeError(
+            f"Reranker returned {len(scores)} scores for {len(chunks)} candidate chunks"
+        )
+    order = sorted(range(len(chunks)), key=lambda index: scores[index], reverse=True)
+    return [chunks[index] for index in order[:top_n]]
 
 
 @dataclass
@@ -160,6 +195,14 @@ class HybridRetriever:
                     metadata=payload,
                     parent_text=payload.get("parent_text"),
                 )
+            )
+
+        if settings.RERANKER_ENABLED:
+            chunks = await rerank(
+                query,
+                chunks,
+                settings.RERANKER_MODEL,
+                settings.RERANK_TOP_K,
             )
         return chunks
 

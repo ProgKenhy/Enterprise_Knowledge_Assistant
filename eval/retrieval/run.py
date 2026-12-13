@@ -109,6 +109,11 @@ async def _main() -> None:
     parser.add_argument("--document-ids", type=Path, default=DEFAULT_DOCUMENT_IDS)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--collection")
+    parser.add_argument(
+        "--rerank",
+        action="store_true",
+        help="Enable the configured cross-encoder reranker for this run",
+    )
     args = parser.parse_args()
     if args.k < 10:
         parser.error("--k must be at least 10 to report Hit@10")
@@ -122,6 +127,7 @@ async def _main() -> None:
     settings = get_settings()
     if args.collection:
         settings.QDRANT_COLLECTION = args.collection
+    settings.RERANKER_ENABLED = args.rerank
     retriever = HybridRetriever()
     mode: Mode = args.mode
     results = await run(retriever, dataset, args.tenant_id, doc_ids, mode, args.k)
@@ -147,6 +153,9 @@ async def _main() -> None:
             "rrf_k": 60 if mode == "hybrid" else None,
             "dense_search_hnsw_ef": 128 if mode in {"hybrid", "dense"} else None,
             "lexical_rerank": mode == "hybrid",
+            "cross_encoder_rerank": settings.RERANKER_ENABLED,
+            "reranker_model": settings.RERANKER_MODEL if settings.RERANKER_ENABLED else None,
+            "rerank_top_k": settings.RERANK_TOP_K if settings.RERANKER_ENABLED else None,
         },
         "results": results,
     }

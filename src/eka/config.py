@@ -63,8 +63,10 @@ class Settings(BaseSettings):
     EMBEDDING_DIM: int = 384
 
     # Reranker
-    RERANKER_MODEL: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
-    RERANKER_TOP_K: int = 5
+    # BGE is MIT-licensed and is enabled by default because retrieval quality
+    # is the primary product priority. Disable it if latency or memory matters.
+    RERANKER_ENABLED: bool = True
+    RERANKER_MODEL: str = "BAAI/bge-reranker-base"
 
     # LLM
     LLM_PROVIDER: str = "openrouter"  # openai, anthropic, ollama
@@ -82,7 +84,7 @@ class Settings(BaseSettings):
 
     # RAG
     RETRIEVAL_TOP_K: int = 20  # Сколько кандидатов для reranker
-    RERANK_TOP_K: int = 7  # Сколько после reranking
+    RERANK_TOP_K: int = 7  # Сколько кандидатов вернуть после cross-encoder
     CHUNK_SIZE: int = 512  # Токены
     CHUNK_OVERLAP: int = 50  # Токены
 

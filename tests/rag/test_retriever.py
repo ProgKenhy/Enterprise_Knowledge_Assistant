@@ -10,12 +10,106 @@ from qdrant_client.models import (
     SparseVector,
 )
 
+from eka.core.rag import retriever as retriever_module
 from eka.core.rag.generator import OpenAIGenerator
 from eka.core.rag.retriever import (
     HybridRetriever,
     RetrievedChunk,
     prepare_generation_context,
 )
+
+
+@pytest.mark.asyncio
+async def test_cross_encoder_rerank_uses_fake_scores_and_preserves_chunk_objects():
+    chunks = [
+        RetrievedChunk("first", uuid.uuid4(), uuid.uuid4(), "первый", 0.9),
+        RetrievedChunk("second", uuid.uuid4(), uuid.uuid4(), "второй", 0.8),
+        RetrievedChunk("third", uuid.uuid4(), uuid.uuid4(), "третий", 0.7),
+    ]
+
+    class FakeReranker:
+        def rerank(self, query, documents):
+            assert query == "запрос"
+            assert documents == ["первый", "второй", "третий"]
+            return [0.1, 0.9, 0.2]
+
+    with patch.object(retriever_module, "_get_reranker", return_value=FakeReranker()):
+        ranked = await retriever_module.rerank("запрос", chunks, "fake", top_n=2)
+
+    assert [chunk.chunk_id for chunk in ranked] == ["second", "third"]
+    assert ranked[0] is chunks[1]
+
+
+@pytest.mark.asyncio
+async def test_cross_encoder_disabled_keeps_previous_result_count_and_order(retriever, mock_qdrant):
+    tenant_id = uuid.uuid4()
+    points = [
+        ScoredPoint(
+            id="first",
+            version=1,
+            score=0.9,
+            payload={
+                "document_id": str(uuid.uuid4()),
+                "tenant_id": str(tenant_id),
+                "text": "первый",
+            },
+        ),
+        ScoredPoint(
+            id="second",
+            version=1,
+            score=0.8,
+            payload={
+                "document_id": str(uuid.uuid4()),
+                "tenant_id": str(tenant_id),
+                "text": "второй",
+            },
+        ),
+    ]
+    mock_qdrant.query_points.return_value = MagicMock(points=points)
+
+    with (
+        patch.object(retriever_module.settings, "RERANKER_ENABLED", False),
+        patch.object(retriever_module, "rerank", new=AsyncMock()) as rerank_mock,
+        patch("eka.core.rag.retriever.get_qdrant", return_value=mock_qdrant),
+    ):
+        result = await retriever.retrieve("query", tenant_id, mode="dense")
+
+    assert [chunk.chunk_id for chunk in result] == ["first", "second"]
+    rerank_mock.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_cross_encoder_does_not_change_tenant_filter(retriever, mock_qdrant):
+    tenant_id = uuid.uuid4()
+    point = ScoredPoint(
+        id="chunk",
+        version=1,
+        score=0.5,
+        payload={
+            "document_id": str(uuid.uuid4()),
+            "tenant_id": str(tenant_id),
+            "text": "текст",
+        },
+    )
+    mock_qdrant.query_points.return_value = MagicMock(points=[point])
+
+    with (
+        patch.object(retriever_module.settings, "RERANKER_ENABLED", True),
+        patch.object(retriever_module.settings, "RERANK_TOP_K", 1),
+        patch.object(retriever_module, "rerank", new=AsyncMock(side_effect=lambda *args: args[1])),
+        patch("eka.core.rag.retriever.get_qdrant", return_value=mock_qdrant),
+    ):
+        await retriever.retrieve("query", tenant_id, mode="dense")
+
+    query_filter = mock_qdrant.query_points.call_args.kwargs["query_filter"]
+    tenant_conditions = [
+        condition
+        for condition in query_filter.must
+        if isinstance(condition, FieldCondition) and condition.key == "tenant_id"
+    ]
+    assert len(tenant_conditions) == 1
+    assert isinstance(tenant_conditions[0].match, MatchValue)
+    assert tenant_conditions[0].match.value == str(tenant_id)
 
 
 @pytest.fixture

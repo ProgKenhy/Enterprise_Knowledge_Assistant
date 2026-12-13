@@ -96,6 +96,12 @@ def setup_upload_dir(tmp_path, monkeypatch):
         shutil.rmtree(upload_dir, ignore_errors=True)
 
 
+@pytest.fixture(autouse=True)
+def disable_reranker_for_tests(monkeypatch):
+    """Keep the general suite deterministic; reranker behaviour has focused tests."""
+    monkeypatch.setattr(settings, "RERANKER_ENABLED", False)
+
+
 # ──────────────────────────────────────────────
 # Тестовый клиент (ИСПРАВЛЕНО)
 # ──────────────────────────────────────────────
