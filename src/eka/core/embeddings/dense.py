@@ -6,6 +6,8 @@ from typing import Any
 
 from fastembed import TextEmbedding
 
+from eka.config import get_settings
+
 logger = logging.getLogger(__name__)
 
 # -------------------------
@@ -121,7 +123,7 @@ class DenseEmbedder:
         """
         fastembed inference (CPU, ONNX).
         """
-        vectors = list(self._model.embed(texts))
+        vectors = list(self._model.embed(texts, batch_size=get_settings().EMBEDDING_BATCH_SIZE))
         return [list(v) for v in vectors]
 
     @staticmethod

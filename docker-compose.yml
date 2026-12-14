@@ -35,6 +35,7 @@ services:
   worker:
     build: .
     container_name: rag_worker
+    mem_limit: "${WORKER_MEM_LIMIT:-3g}"
     restart: unless-stopped
     env_file: .env
     environment:
@@ -53,7 +54,9 @@ services:
         condition: service_healthy
     networks:
       - rag_net
-    command: celery -A eka.tasks.celery_app worker --loglevel=info -Q indexing
+    command: >-
+      celery -A eka.tasks.celery_app worker --loglevel=info -Q indexing
+      --concurrency=${INDEXING_CONCURRENCY:-1} --prefetch-multiplier=1
 
   postgres:
     image: postgres:18
@@ -79,6 +82,7 @@ services:
       context: .
       dockerfile: Dockerfile.qdrant
     container_name: rag_qdrant
+    mem_limit: "${QDRANT_MEM_LIMIT:-3g}"
     restart: unless-stopped
     ports:
       - "6333:6333"

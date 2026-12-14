@@ -59,7 +59,7 @@ class Settings(BaseSettings):
     EMBEDDING_SPARSE_MODEL: str = "Qdrant/bm25"
     EMBEDDING_DENSE_MODEL: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     EMBEDDING_PROVIDER: str = "local"
-    EMBEDDING_BATCH_SIZE: int = 32
+    EMBEDDING_BATCH_SIZE: int = Field(default=16, ge=1)
     EMBEDDING_DIM: int = 384
 
     # Reranker
