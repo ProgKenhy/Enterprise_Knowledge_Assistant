@@ -13,7 +13,14 @@ ALLOWED_CONTENT_TYPES = {
     "text/markdown": "markdown",
     "text/plain": "markdown",
 }
-ALLOWED_EXTENSIONS = {".pdf", ".docx", ".html", ".htm", ".md", ".txt"}
+ALLOWED_EXTENSIONS = {
+    ".pdf": "pdf",
+    ".docx": "docx",
+    ".html": "html",
+    ".htm": "html",
+    ".md": "markdown",
+    ".txt": "markdown",
+}
 MAX_FILE_SIZE_MB = 50
 
 

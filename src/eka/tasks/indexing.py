@@ -55,6 +55,8 @@ def index_document(
     _update_status(
         doc_uuid,
         DocumentStatus.processing,
+        tenant_id=tenant_uuid,
+        expected_source=(file_path, source_type),
         indexing_stage="starting",
         progress_percent=0,
         attempt=attempt,
@@ -67,6 +69,7 @@ def index_document(
             _update_status(
                 doc_uuid,
                 DocumentStatus.processing,
+                tenant_id=tenant_uuid,
                 indexing_stage=stage,
                 progress_percent=progress_percent,
                 attempt=attempt,
@@ -103,6 +106,7 @@ def index_document(
         _update_status(
             doc_uuid,
             DocumentStatus.indexed,
+            tenant_id=tenant_uuid,
             chunk_count=chunk_count,
             indexed_at=datetime.now(UTC),
             indexing_stage="completed",
@@ -123,6 +127,7 @@ def index_document(
             _update_status(
                 doc_uuid,
                 DocumentStatus.pending,
+                tenant_id=tenant_uuid,
                 indexing_stage="retry_wait",
                 attempt=attempt,
                 error=str(failure),
@@ -134,6 +139,7 @@ def index_document(
         _update_status(
             doc_uuid,
             DocumentStatus.failed,
+            tenant_id=tenant_uuid,
             indexing_stage="failed",
             attempt=attempt,
             error=str(failure),
@@ -144,6 +150,9 @@ def index_document(
 def _update_status(
     document_id: UUID,
     status: DocumentStatus,
+    *,
+    tenant_id: UUID,
+    expected_source: tuple[str, str] | None = None,
     chunk_count: int | None = None,
     indexed_at: datetime | None = None,
     indexing_stage: str | None = None,
@@ -152,11 +161,18 @@ def _update_status(
     error: str | None = None,
     clear_error: bool = False,
 ):
+    if not isinstance(tenant_id, UUID):
+        raise ValueError("tenant_id is required")
     with get_sync_db_session() as session:
-        doc = session.scalar(select(Document).where(Document.id == document_id))
-        if not doc:
-            logger.error("Document %s not found for status update", document_id)
-            return
+        doc = session.scalar(
+            select(Document)
+            .where(Document.id == document_id, Document.tenant_id == tenant_id)
+            .with_for_update()
+        )
+        if not doc or (
+            expected_source is not None and (doc.file_path, doc.source_type) != expected_source
+        ):
+            raise ValueError("Indexing source does not match document")
 
         doc.status = status
 

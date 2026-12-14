@@ -149,12 +149,12 @@ def main() -> int:
     parser.add_argument(
         "--input",
         type=Path,
-        default=ROOT / "eval" / "results" / "answers" / "answer_v1" / "dev.jsonl",
+        default=ROOT / "eval" / "results" / "answers" / VERSIONS["answer"] / "dev.jsonl",
     )
     parser.add_argument(
         "--output",
         type=Path,
-        default=ROOT / "eval" / "results" / "answers" / "answer_v1" / "judged_dev.jsonl",
+        default=ROOT / "eval" / "results" / "answers" / VERSIONS["answer"] / "judged_dev.jsonl",
     )
     parser.add_argument("--timeout", type=int, default=90)
     args = parser.parse_args()

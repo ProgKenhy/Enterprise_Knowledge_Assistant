@@ -118,7 +118,7 @@ class HybridRetriever:
         document_ids: list[UUID] | None = None,
         mode: Literal["hybrid", "dense", "sparse"] = "hybrid",
     ) -> list[RetrievedChunk]:
-        if tenant_id is None:
+        if not isinstance(tenant_id, UUID):
             raise ValueError("tenant_id is required")
         if mode not in {"hybrid", "dense", "sparse"}:
             raise ValueError(f"Unsupported retrieval mode: {mode}")
@@ -150,33 +150,23 @@ class HybridRetriever:
                 values=sparse_raw.values.tolist(),
             )
 
-        must_conditions: list[Condition] = [
-            FieldCondition(key="tenant_id", match=MatchValue(value=str(tenant_id)))
-        ]
-        if document_ids:
-            must_conditions.append(
-                FieldCondition(
-                    key="document_id",
-                    match=MatchAny(any=[str(d) for d in document_ids]),
-                )
-            )
-        search_filter = Filter(must=must_conditions)
-
         if mode == "hybrid":
             assert dense_query_vector is not None
             assert sparse_query_vector is not None
             dense_results, sparse_results = await self._parallel_search(
-                qdrant, dense_query_vector, sparse_query_vector, search_filter
+                qdrant, dense_query_vector, sparse_query_vector, tenant_id, document_ids
             )
             results = self._rrf_fusion(dense_results, sparse_results)
             results = self._rerank_lexical_matches(query, results)
         elif mode == "dense":
             assert dense_query_vector is not None
-            results = await self._single_search(qdrant, dense_query_vector, "dense", search_filter)
+            results = await self._single_search(
+                qdrant, dense_query_vector, "dense", tenant_id, document_ids
+            )
         else:
             assert sparse_query_vector is not None
             results = await self._single_search(
-                qdrant, sparse_query_vector, "sparse", search_filter
+                qdrant, sparse_query_vector, "sparse", tenant_id, document_ids
             )
 
         chunks = []
@@ -208,8 +198,23 @@ class HybridRetriever:
         qdrant: AsyncQdrantClient,
         query_vector: list[float] | SparseVector,
         using: Literal["dense", "sparse"],
-        search_filter: Filter,
+        tenant_id: UUID,
+        document_ids: list[UUID] | None = None,
     ) -> list[ScoredPoint]:
+        if not isinstance(tenant_id, UUID):
+            raise ValueError("tenant_id is required")
+        must_conditions: list[Condition] = [
+            FieldCondition(key="tenant_id", match=MatchValue(value=str(tenant_id)))
+        ]
+        if document_ids:
+            must_conditions.append(
+                FieldCondition(
+                    key="document_id",
+                    match=MatchAny(any=[str(d) for d in document_ids]),
+                )
+            )
+        search_filter = Filter(must=must_conditions)
+
         try:
             response = await qdrant.query_points(
                 collection_name=settings.QDRANT_COLLECTION,
@@ -220,6 +225,8 @@ class HybridRetriever:
                 search_params=SearchParams(hnsw_ef=128, exact=False) if using == "dense" else None,
                 with_payload=True,
             )
+            if any((p.payload or {}).get("tenant_id") != str(tenant_id) for p in response.points):
+                raise ValueError("Unexpected tenant in search results")
             return response.points
         except Exception:
             logger.error("%s search failed", using.capitalize())
@@ -261,42 +268,19 @@ class HybridRetriever:
         qdrant: AsyncQdrantClient,
         dense_vector: list[float],
         sparse_vector: SparseVector,
-        search_filter: Filter,
+        tenant_id: UUID,
+        document_ids: list[UUID] | None = None,
     ) -> tuple[list[ScoredPoint], list[ScoredPoint]]:
-        async def run_dense() -> list[ScoredPoint] | Exception:
-            try:
-                r = await qdrant.query_points(
-                    collection_name=settings.QDRANT_COLLECTION,
-                    query=dense_vector,
-                    using="dense",
-                    query_filter=search_filter,
-                    limit=self.top_k * 2,
-                    search_params=SearchParams(hnsw_ef=128, exact=False),
-                    with_payload=True,
-                )
-                return r.points
-            except Exception as e:
-                logger.error("Dense search failed")
-                RAG_SEARCH_BRANCH_FAILURES.labels("dense").inc()
-                return e
-
-        async def run_sparse() -> list[ScoredPoint] | Exception:
-            try:
-                r = await qdrant.query_points(
-                    collection_name=settings.QDRANT_COLLECTION,
-                    query=sparse_vector,
-                    using="sparse",
-                    query_filter=search_filter,
-                    limit=self.top_k * 2,
-                    with_payload=True,
-                )
-                return r.points
-            except Exception as e:
-                logger.error("Sparse search failed")
-                RAG_SEARCH_BRANCH_FAILURES.labels("sparse").inc()
-                return e
-
-        dense_result, sparse_result = await asyncio.gather(run_dense(), run_sparse())
+        if not isinstance(tenant_id, UUID):
+            raise ValueError("tenant_id is required")
+        dense_result, sparse_result = await asyncio.gather(
+            self._single_search(qdrant, dense_vector, "dense", tenant_id, document_ids),
+            self._single_search(qdrant, sparse_vector, "sparse", tenant_id, document_ids),
+            return_exceptions=True,
+        )
+        for result in (dense_result, sparse_result):
+            if isinstance(result, asyncio.CancelledError):
+                raise result
 
         if isinstance(dense_result, Exception) and isinstance(sparse_result, Exception):
             raise RuntimeError("Both dense and sparse searches failed") from dense_result

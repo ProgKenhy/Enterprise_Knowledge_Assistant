@@ -25,6 +25,31 @@ SYSTEM_PROMPT = prompt("answer")
 _SENTINEL = object()  # маркер конца стрима
 
 
+def grounded_input(question: str, context: str) -> str:
+    return json.dumps({"question": question, "context": context}, ensure_ascii=False)
+
+
+# Hold back only suffixes that may become verbatim policy lines in the next SSE event.
+_POLICY_LINES = tuple(
+    line.strip()
+    for name in ("answer", "grade", "router", "rewrite")
+    for line in prompt(name).splitlines()
+    if len(line.strip()) >= 40
+)
+_POLICY_PREFIXES = frozenset(line[:i] for line in _POLICY_LINES for i in range(1, len(line)))
+_MAX_PREFIX = max(map(len, _POLICY_PREFIXES))
+
+
+def _filter_answer(text: str, *, streaming: bool = False) -> tuple[str, str]:
+    for line in _POLICY_LINES:
+        text = text.replace(line, "[скрыто]")
+    if streaming:
+        for i in range(min(len(text), _MAX_PREFIX), 0, -1):
+            if text[-i:] in _POLICY_PREFIXES:
+                return text[:-i], text[-i:]
+    return text, ""
+
+
 class LLMProviderError(RuntimeError):
     """Provider error classified independently of the response text."""
 
@@ -101,7 +126,7 @@ class OpenAIGenerator:
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {
                     "role": "user",
-                    "content": f"Контекст:\n{context}\n\nВопрос: {query}",
+                    "content": grounded_input(query, context),
                 },
             ],
             **chat_options(self.base_url, settings.LLM_TEMPERATURE),
@@ -193,7 +218,8 @@ class OpenAIGenerator:
     async def generate(self, query: str, chunks: list[RetrievedChunk]) -> str:
         if not chunks:
             return "В документах нет ответа"
-        return await asyncio.to_thread(self._sync_generate, query, chunks)
+        answer = await asyncio.to_thread(self._sync_generate, query, chunks)
+        return _filter_answer(answer)[0]
 
     # ──────────────────────────────────────────────
     # Стриминг через очередь
@@ -227,6 +253,7 @@ class OpenAIGenerator:
         started = perf_counter()
         received_done = False
         received_content = False
+        pending = ""
         response = requests.post(
             url=f"{self.base_url}/chat/completions",
             headers=self._get_headers(),
@@ -290,11 +317,15 @@ class OpenAIGenerator:
                 if content:
                     if not received_content:
                         tm.TTFT.observe(perf_counter() - started)
-                    token_queue.put(content)
+                    visible, pending = _filter_answer(pending + content, streaming=True)
+                    if visible:
+                        token_queue.put(visible)
                     received_content = True
 
             if not received_done:
                 raise LLMProviderError("LLM provider SSE stream ended before [DONE]")
+            if pending:
+                token_queue.put(pending)
             if not received_content:
                 raise LLMProviderError("LLM provider SSE stream contained no answer")
         finally:

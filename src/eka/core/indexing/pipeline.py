@@ -27,6 +27,8 @@ BATCH_SIZE = 64
 
 async def delete_document_vectors(collection: str, document_id: UUID, tenant_id: UUID):
     """Remove only points matching both the document and its tenant."""
+    if not isinstance(tenant_id, UUID):
+        raise ValueError("tenant_id is required")
     await get_qdrant().delete(
         collection_name=collection,
         points_selector=FilterSelector(

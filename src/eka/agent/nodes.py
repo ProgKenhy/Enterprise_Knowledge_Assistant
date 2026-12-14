@@ -8,7 +8,7 @@ from langgraph.runtime import Runtime
 from eka import telemetry as tm
 from eka.agent.state import AgentState
 from eka.agent.tools import AgentTools, ToolContext
-from eka.core.rag.generator import LLMProviderTimeoutError
+from eka.core.rag.generator import LLMProviderTimeoutError, grounded_input
 from eka.core.rag.pipeline import RAGQueryPipeline
 from eka.prompts import prompt
 
@@ -78,7 +78,7 @@ class RAGNodes:
             tm.VERDICTS.labels("empty").inc()
             return {"sufficient": False}
         context = self.pipeline.generator.format_context(state["chunks"])
-        prompt = f"Вопрос: {state['question']}\nКонтекст:\n{context}"
+        prompt = grounded_input(state["question"], context)
         try:
             raw = await self.pipeline.generator.complete(GRADE, prompt, json_mode=True)
             verdict = json.loads(raw)
@@ -88,7 +88,11 @@ class RAGNodes:
             return {"sufficient": False}
         except (LLMProviderTimeoutError, TimeoutError):
             return {"sufficient": False, "timed_out": True}
-        if not isinstance(verdict, dict) or not isinstance(verdict.get("sufficient"), bool):
+        if (
+            not isinstance(verdict, dict)
+            or verdict.keys() != {"sufficient"}
+            or not isinstance(verdict["sufficient"], bool)
+        ):
             tm.VERDICTS.labels("invalid").inc()
             logger.warning("Agent grade returned an invalid verdict")
             return {"sufficient": False}

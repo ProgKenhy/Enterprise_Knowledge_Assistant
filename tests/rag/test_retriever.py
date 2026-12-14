@@ -231,7 +231,7 @@ async def test_parallel_search_returns_empty_results_when_both_branches_are_empt
     retriever, mock_qdrant
 ):
     results = await retriever._parallel_search(
-        mock_qdrant, [0.1, 0.2], SparseVector(indices=[1], values=[0.5]), Filter()
+        mock_qdrant, [0.1, 0.2], SparseVector(indices=[1], values=[0.5]), uuid.uuid4()
     )
 
     assert results == ([], [])
@@ -242,7 +242,8 @@ async def test_parallel_search_returns_empty_results_when_both_branches_are_empt
 async def test_parallel_search_uses_successful_branch_when_other_fails(
     retriever, mock_qdrant, failed_branch, caplog
 ):
-    point = ScoredPoint(id="chunk", version=1, score=0.5, payload={})
+    tenant = uuid.uuid4()
+    point = ScoredPoint(id="chunk", version=1, score=0.5, payload={"tenant_id": str(tenant)})
 
     async def query_points(**kwargs):
         if kwargs["using"] == failed_branch:
@@ -253,7 +254,7 @@ async def test_parallel_search_uses_successful_branch_when_other_fails(
 
     with patch("eka.core.rag.retriever.RAG_SEARCH_BRANCH_FAILURES") as failures:
         results = await retriever._parallel_search(
-            mock_qdrant, [0.1, 0.2], SparseVector(indices=[1], values=[0.5]), Filter()
+            mock_qdrant, [0.1, 0.2], SparseVector(indices=[1], values=[0.5]), tenant
         )
 
     assert results[0 if failed_branch == "sparse" else 1] == [point]
@@ -275,7 +276,7 @@ async def test_parallel_search_raises_when_both_branches_fail(retriever, mock_qd
         pytest.raises(RuntimeError, match="Both dense and sparse searches failed"),
     ):
         await retriever._parallel_search(
-            mock_qdrant, [0.1, 0.2], SparseVector(indices=[1], values=[0.5]), Filter()
+            mock_qdrant, [0.1, 0.2], SparseVector(indices=[1], values=[0.5]), uuid.uuid4()
         )
 
     assert failures.labels.call_count == 2

@@ -2,19 +2,23 @@ import io
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
+from docx import Document as WordDocument
+
 from eka.db.models import UserRole
 from tests.conftest import auth_headers, create_tenant, create_user
 
 # Минимальный валидный PDF-заголовок (не настоящий PDF, но с нужным magic bytes)
 FAKE_PDF = b"%PDF-1.4 fake content for testing"
-FAKE_DOCX = b"PK\x03\x04fake docx content"  # DOCX — это ZIP, начинается с PK
 
 
 def pdf_file(content: bytes = FAKE_PDF, filename: str = "test.pdf"):
     return ("file", (filename, io.BytesIO(content), "application/pdf"))
 
 
-def docx_file(content: bytes = FAKE_DOCX):
+def docx_file():
+    buffer = io.BytesIO()
+    WordDocument().save(buffer)
+    content = buffer.getvalue()
     return (
         "file",
         (

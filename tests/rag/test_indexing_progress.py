@@ -32,6 +32,7 @@ def test_document_response_exposes_persisted_indexing_error():
         _update_status(
             document.id,
             DocumentStatus.failed,
+            tenant_id=document.tenant_id,
             indexing_stage="failed",
             attempt=4,
             error="ONNX model file is missing",

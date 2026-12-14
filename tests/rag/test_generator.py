@@ -53,7 +53,7 @@ async def test_generate_handles_empty_context(generator):
     """Если chunks пустой, генератор должен вернуть сообщение об отсутствии информации."""
     answer = await generator.generate("Вопрос", [])
     assert answer == "В документах нет ответа"
-    assert ANSWER_PROMPT_VERSION == "answer_v1"
+    assert ANSWER_PROMPT_VERSION == "answer_v2"
 
 
 @pytest.mark.asyncio

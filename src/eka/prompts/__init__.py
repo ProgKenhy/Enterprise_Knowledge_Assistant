@@ -3,9 +3,9 @@
 from pathlib import Path
 
 VERSIONS = {
-    "answer": "answer_v1",
+    "answer": "answer_v2",
     "router": "router_v1",
-    "grade": "grade_v1",
+    "grade": "grade_v2",
     "rewrite": "rewrite_v1",
     "judge": "judge_v1",
     "candidate": "candidate_v1",

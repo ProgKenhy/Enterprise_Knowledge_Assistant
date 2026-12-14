@@ -1,7 +1,9 @@
+import asyncio
 import hashlib
-import os
+import re
 from pathlib import Path
 from uuid import UUID
+from zipfile import BadZipFile, ZipFile
 
 import aiofiles
 from fastapi import HTTPException, UploadFile, status
@@ -23,63 +25,66 @@ def _get_upload_dir(tenant_id: UUID) -> Path:
 
 
 def _validate_file(file: UploadFile) -> str:
-    """
-    Проверяет тип файла и возвращает source_type ('pdf', 'docx', ...).
-    Двойная проверка: content_type заголовок + расширение файла.
-    Только content_type ненадёжно — браузеры иногда шлют 'application/octet-stream'.
-    """
-    ext = Path(file.filename or "").suffix.lower()
-
-    source_type = ALLOWED_CONTENT_TYPES.get(file.content_type or "")
-
-    if not source_type and ext in ALLOWED_EXTENSIONS:
-        # Фолбэк: определяем по расширению если content_type не распознан
-        ext_map = {
-            ".pdf": "pdf",
-            ".docx": "docx",
-            ".html": "html",
-            ".htm": "html",
-            ".md": "markdown",
-            ".txt": "markdown",
-        }
-        source_type = ext_map.get(ext)
-
-    if not source_type:
-        raise HTTPException(
-            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail=f"Unsupported file type: {file.content_type!r}. "
-            f"Allowed: pdf, docx, html, markdown",
-        )
-
-    return source_type
+    source = ALLOWED_EXTENSIONS.get(Path(file.filename or "").suffix.lower())
+    mime = (file.content_type or "").partition(";")[0].strip().lower()
+    if not source or (
+        mime not in {"", "application/octet-stream"} and ALLOWED_CONTENT_TYPES.get(mime) != source
+    ):
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Unsupported file type")
+    return source
 
 
-async def _save_file_and_hash(file: UploadFile, dest_path: Path) -> tuple[str, int]:
-    """
-    Сохраняет файл и считает SHA-256 хэш за один проход чтения.
-    Читаем чанками — не грузим весь файл в память (важно для 50MB PDF).
+def _matches_content(path: Path, source: str) -> bool:
+    with path.open("rb") as data:
+        header = data.read(16)
+    if source == "pdf":
+        return bool(re.match(rb"%PDF-[12]\.\d\b", header))
+    if source == "docx":
+        if not header.startswith(b"PK\x03\x04"):
+            return False
+        try:
+            with ZipFile(path) as archive:
+                if (
+                    sum(entry.file_size for entry in archive.infolist())
+                    > MAX_FILE_SIZE_MB * 1024**2
+                ):
+                    raise HTTPException(413, "Expanded document exceeds size limit")
+                return {"[Content_Types].xml", "word/document.xml"} <= set(archive.namelist())
+        except (BadZipFile, UnicodeError):
+            return False
 
-    Returns: (hex_hash, file_size_bytes)
-    """
+    # Text formats have no universal magic bytes. Decode the entire stream.
+    if header.startswith((b"%PDF-", b"PK\x03\x04")):
+        return False
+    found = False
+    try:
+        with path.open(encoding="utf-8-sig") as text:
+            while block := text.read(65536):
+                if "\x00" in block:
+                    return False
+                if not found and block.strip():
+                    if source == "html" and not block.lstrip().startswith("<"):
+                        return False
+                    found = True
+    except UnicodeError:
+        return False
+    return found
+
+
+async def _save_file_and_hash(file: UploadFile, dest_path: Path, source: str) -> tuple[str, int]:
     hasher = hashlib.sha256()
     total_size = 0
-    max_bytes = MAX_FILE_SIZE_MB * 1024 * 1024
-    chunk_size = 1024 * 1024  # 1MB чанки
-
-    async with aiofiles.open(dest_path, "wb") as f:
-        while chunk := await file.read(chunk_size):
-            total_size += len(chunk)
-
-            if total_size > max_bytes:
-                # Удаляем частично записанный файл
-                await f.close()
-                os.unlink(dest_path)
-                raise HTTPException(
-                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                    detail=f"File exceeds {MAX_FILE_SIZE_MB}MB limit",
-                )
-
-            hasher.update(chunk)
-            await f.write(chunk)
-
-    return hasher.hexdigest(), total_size
+    try:
+        async with aiofiles.open(dest_path, "wb") as target:
+            while chunk := await file.read(1024 * 1024):
+                total_size += len(chunk)
+                if total_size > MAX_FILE_SIZE_MB * 1024**2:
+                    raise HTTPException(413, f"File exceeds {MAX_FILE_SIZE_MB}MB limit")
+                hasher.update(chunk)
+                await target.write(chunk)
+        if not await asyncio.to_thread(_matches_content, dest_path, source):
+            raise HTTPException(415, "Content does not match document type")
+        return hasher.hexdigest(), total_size
+    except (Exception, asyncio.CancelledError):
+        dest_path.unlink(missing_ok=True)
+        raise

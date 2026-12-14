@@ -64,7 +64,7 @@ async def test_chat_usage_once_and_safe_trace(
     logs = [rec.getMessage() for rec in caplog.records if rec.name == tm.log.name]
     trace_id = r.headers["x-trace-id"]
     assert all(trace_id in line and "private-" not in line for line in logs)
-    assert any("answer_v1" in line for line in logs)
+    assert any("answer_v2" in line for line in logs)
     exported = (await client.get("/metrics")).text
     assert (
         "eka_retrieval_seconds_bucket" in exported and "eka_generation_seconds_bucket" in exported
@@ -184,9 +184,9 @@ async def test_agent_spans_and_rewrite(client, user_headers, pipeline, monkeypat
     assert {s["trace_id"] for s in spans} == {r.headers["x-trace-id"]}
     assert {s["prompt_version"] for s in spans if "prompt_version" in s} == {
         "router_v1",
-        "grade_v1",
+        "grade_v2",
         "rewrite_v1",
-        "answer_v1",
+        "answer_v2",
     }
     assert "private-" not in json.dumps(spans)
 

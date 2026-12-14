@@ -17,6 +17,11 @@ from eka.services.document import (
 )
 
 
+def _require_tenant(tenant_id: UUID) -> None:
+    if not isinstance(tenant_id, UUID):
+        raise ValueError("tenant_id is required")
+
+
 async def get_documents(
     tenant_id: UUID,
     db: AsyncSession,
@@ -29,6 +34,7 @@ async def get_documents(
     Возвращает (список документов, общее количество).
     Всегда фильтрует по tenant_id.
     """
+    _require_tenant(tenant_id)
     base_query = select(Document).where(Document.tenant_id == tenant_id)
 
     if status:
@@ -52,6 +58,7 @@ async def get_document_or_404(
     db: AsyncSession,
 ) -> Document:
     """Получает документ, проверяя принадлежность тенанту."""
+    _require_tenant(tenant_id)
     document = await db.scalar(
         select(Document).where(
             Document.id == document_id,
@@ -75,6 +82,7 @@ async def delete_document(
     Удаляет документ из БД и файл с диска.
     Перед удалением файла очищает векторы документа в Qdrant.
     """
+    _require_tenant(tenant_id)
     document = await db.scalar(
         select(Document)
         .where(Document.id == document_id, Document.tenant_id == tenant_id)
@@ -106,6 +114,7 @@ async def queue_document_reindex(
     db: AsyncSession,
 ) -> Document:
     """Переводит упавший документ обратно в очередь индексирования."""
+    _require_tenant(tenant_id)
     document = await db.scalar(
         select(Document)
         .where(
@@ -165,6 +174,7 @@ async def upload_document(
 
     Commit не делает — вызывающий код сам решает когда коммитить.
     """
+    _require_tenant(tenant_id)
     source_type = _validate_file(file)
 
     upload_dir = _get_upload_dir(tenant_id)
@@ -172,7 +182,7 @@ async def upload_document(
     safe_filename = f"{uuid4()}{Path(file.filename or 'file').suffix.lower()}"
     dest_path = upload_dir / safe_filename
 
-    content_hash, _ = await _save_file_and_hash(file, dest_path)
+    content_hash, _ = await _save_file_and_hash(file, dest_path, source_type)
 
     # Дедупликация: тот же файл от того же тенанта уже есть?
     existing = await db.scalar(
