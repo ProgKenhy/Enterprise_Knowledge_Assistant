@@ -135,7 +135,7 @@ async def _main() -> None:
         "tenant_id": str(args.tenant_id),
         "split": args.split,
         "mode": args.mode,
-        "prompt_version": args.version,
+        "prompt_version": ANSWER_PROMPT_VERSION,
         "include_parent_context": args.include_parent_context,
         "answer_model": generator.model,
         "embedding_models": {

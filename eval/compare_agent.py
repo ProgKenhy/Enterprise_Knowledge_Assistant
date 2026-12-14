@@ -19,6 +19,7 @@ from eka.core.chat_options import chat_options  # noqa: E402
 from eka.core.indexing.vector_store import close_qdrant  # noqa: E402
 from eka.core.rag.generator import LLMProviderError  # noqa: E402
 from eka.core.rag.pipeline import RAGQueryPipeline  # noqa: E402
+from eka.prompts import VERSIONS  # noqa: E402
 from eval.env import load_eval_env  # noqa: E402
 
 
@@ -77,6 +78,7 @@ async def run(out: Path, workers: int = 2):
         "workers": workers,
         "parallel_searches": 1,
         "max_attempts": MAX_ATTEMPTS,
+        "prompt_versions": {k: VERSIONS[k] for k in ("grade", "rewrite", "answer")},
         "base_url": pipeline.generator.base_url,
     }
     out.mkdir(mode=0o700, parents=True, exist_ok=True)

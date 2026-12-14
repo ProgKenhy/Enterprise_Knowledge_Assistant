@@ -1,0 +1,153 @@
+{
+  "uid": "eka-logs",
+  "title": "EKA · Логи и трассировка",
+  "schemaVersion": 39,
+  "version": 1,
+  "timezone": "browser",
+  "refresh": "15s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "tags": [
+    "EKA"
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "title": "Логи Docker · выберите контейнер",
+      "type": "logs",
+      "datasource": {
+        "type": "loki",
+        "uid": "eka-loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{container=~\"${container:regex}\"} |= ${filter:doublequote}",
+          "datasource": {
+            "type": "loki",
+            "uid": "eka-loki"
+          },
+          "legendFormat": "",
+          "queryType": "range",
+          "maxLines": 500
+        }
+      ],
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 12
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showTime": true,
+        "showLabels": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true
+      }
+    },
+    {
+      "id": 2,
+      "title": "Трасса запроса · вставьте X-Trace-ID из заголовка ответа",
+      "type": "logs",
+      "datasource": {
+        "type": "loki",
+        "uid": "eka-loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{container=\"rag_api\"} |= \"eka_trace \" |= ${trace:doublequote} | pattern \"<_>eka_trace <payload>\" | line_format \"{{.payload}}\"",
+          "datasource": {
+            "type": "loki",
+            "uid": "eka-loki"
+          },
+          "legendFormat": "",
+          "queryType": "range",
+          "maxLines": 500
+        }
+      ],
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 24,
+        "h": 11
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showTime": true,
+        "showLabels": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Ascending",
+        "enableLogDetails": true
+      }
+    }
+  ],
+  "links": [
+    {
+      "type": "link",
+      "title": "RAG и качество",
+      "url": "/d/eka-rag",
+      "keepTime": true
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "type": "query",
+        "name": "container",
+        "label": "Контейнер",
+        "datasource": {
+          "type": "loki",
+          "uid": "eka-loki"
+        },
+        "query": "label_values({container=~\"rag_.+\"}, container)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "allValue": "rag_.+",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "type": "textbox",
+        "name": "trace",
+        "label": "X-Trace-ID",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        }
+      },
+      {
+        "type": "textbox",
+        "name": "filter",
+        "label": "Текст лога",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        }
+      }
+    ]
+  }
+}

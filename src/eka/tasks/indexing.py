@@ -115,7 +115,9 @@ def index_document(
         return {"document_id": document_id, "chunk_count": chunk_count}
 
     except Exception as exc:
-        logger.exception("Failed to index document %s", document_id)
+        cause = type(exc).__name__
+        logger.error("Indexing failed: %s, attempt %d", cause, attempt)
+        failure = RuntimeError(f"Indexing failed ({cause})")
 
         if self.request.retries < self.max_retries:
             _update_status(
@@ -123,18 +125,20 @@ def index_document(
                 DocumentStatus.pending,
                 indexing_stage="retry_wait",
                 attempt=attempt,
-                error=str(exc),
+                error=str(failure),
             )
-            raise self.retry(exc=exc, countdown=60 * 2**self.request.retries) from exc
+            raise self.retry(
+                exc=failure, countdown=60 * 2**self.request.retries, throw=False
+            ) from None
 
         _update_status(
             doc_uuid,
             DocumentStatus.failed,
             indexing_stage="failed",
             attempt=attempt,
-            error=str(exc),
+            error=str(failure),
         )
-        raise
+        raise failure from None
 
 
 def _update_status(

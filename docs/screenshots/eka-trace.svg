@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 486" role="img" aria-labelledby="title"><title id="title">Трасса агентного запроса по событиям Loki</title><rect width="1100" height="486" rx="18" fill="#101825"/><g font-family="DejaVu Sans, sans-serif">
+<text x="32" y="42" font-size="21" fill="#dce6f6" text-anchor="start">EKA    /    Agentic RAG    ·    POST /api/v1/agent/chat</text>
+<text x="32" y="72" font-size="14" fill="#99aec9" text-anchor="start">Loki    ·    X-Trace-ID    5619ca7313b14527a42e9650db16bcef</text>
+<text x="1064" y="48" font-size="28" fill="#52dec3" text-anchor="end">39,09 с</text>
+<text x="1064" y="73" font-size="14" fill="#99aec9" text-anchor="end">ответ получен</text>
+<path d="M310 116 V413" stroke="#304058"/>
+<text x="310" y="108" font-size="13" fill="#99aec9" text-anchor="middle">0 с</text>
+<path d="M460 116 V413" stroke="#304058"/>
+<text x="460" y="108" font-size="13" fill="#99aec9" text-anchor="middle">10 с</text>
+<path d="M610 116 V413" stroke="#304058"/>
+<text x="610" y="108" font-size="13" fill="#99aec9" text-anchor="middle">20 с</text>
+<path d="M760 116 V413" stroke="#304058"/>
+<text x="760" y="108" font-size="13" fill="#99aec9" text-anchor="middle">30 с</text>
+<path d="M910 116 V413" stroke="#304058"/>
+<text x="910" y="108" font-size="13" fill="#99aec9" text-anchor="middle">40 с</text>
+<text x="32" y="143" font-size="15" fill="#dce6f6" text-anchor="start">Весь запрос</text>
+<text x="286" y="143" font-size="12" fill="#99aec9" text-anchor="end"></text>
+<rect x="310.00" y="128" width="586.40" height="18" rx="5" fill="#52dec3"/>
+<text x="1064" y="143" font-size="16" fill="#52dec3" text-anchor="end">39,09 с</text>
+<text x="32" y="192" font-size="15" fill="#dce6f6" text-anchor="start">Маршрутизация</text>
+<text x="286" y="192" font-size="12" fill="#99aec9" text-anchor="end">router_v1</text>
+<rect x="310.14" y="177" width="113.80" height="18" rx="5" fill="#8cafef"/>
+<text x="1064" y="192" font-size="16" fill="#8cafef" text-anchor="end">7,59 с</text>
+<text x="32" y="241" font-size="15" fill="#dce6f6" text-anchor="start">Поиск</text>
+<text x="286" y="241" font-size="12" fill="#99aec9" text-anchor="end">7 фрагментов</text>
+<rect x="423.98" y="226" width="155.16" height="18" rx="5" fill="#ffba6b"/>
+<text x="1064" y="241" font-size="16" fill="#ffba6b" text-anchor="end">10,34 с</text>
+<text x="32" y="290" font-size="15" fill="#dce6f6" text-anchor="start">↳ Реранкер</text>
+<text x="286" y="290" font-size="12" fill="#99aec9" text-anchor="end"></text>
+<rect x="444.99" y="275" width="134.14" height="18" rx="5" fill="#ffba6b"/>
+<text x="1064" y="290" font-size="16" fill="#ffba6b" text-anchor="end">8,94 с</text>
+<text x="32" y="339" font-size="15" fill="#dce6f6" text-anchor="start">Оценка контекста</text>
+<text x="286" y="339" font-size="12" fill="#99aec9" text-anchor="end">grade_v1</text>
+<rect x="579.19" y="324" width="150.00" height="18" rx="5" fill="#8cafef"/>
+<text x="1064" y="339" font-size="16" fill="#8cafef" text-anchor="end">10,00 с</text>
+<text x="32" y="388" font-size="15" fill="#dce6f6" text-anchor="start">Генерация</text>
+<text x="286" y="388" font-size="12" fill="#99aec9" text-anchor="end">answer_v1</text>
+<rect x="729.23" y="373" width="167.15" height="18" rx="5" fill="#8cafef"/>
+<text x="1064" y="388" font-size="16" fill="#8cafef" text-anchor="end">11,14 с</text>
+<text x="32" y="454" font-size="15" fill="#99aec9" text-anchor="start">Реранкер входит во время поиска.    ·    3 вызова модели    ·    2 799 токенов    ·    5 115 cost_tokens</text>
+</g></svg>

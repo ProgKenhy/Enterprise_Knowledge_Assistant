@@ -30,7 +30,7 @@ services:
     networks:
       - rag_net
     entrypoint: [ "/entrypoint.sh" ]
-    command: uvicorn eka.main:app --host 0.0.0.0 --reload
+    command: uvicorn eka.main:app --host 0.0.0.0 --no-access-log --reload
 
   worker:
     build: .
@@ -160,8 +160,9 @@ services:
       - "3000:3000"
     volumes:
       - grafana_data:/var/lib/grafana
-      # Можно добавить предварительно настроенные дашборды:
-      # - ./monitoring/dashboards:/etc/grafana/provisioning/dashboards
+      - ./monitoring/grafana/provisioning/sources.yaml:/etc/grafana/provisioning/datasources/eka.yaml:ro
+      - ./monitoring/grafana/provisioning/provider.yaml:/etc/grafana/provisioning/dashboards/eka.yaml:ro
+      - ./monitoring/grafana/dashboards:/etc/grafana/eka:ro
     environment:
       - GF_SECURITY_ADMIN_PASSWORD=${GF_SECURITY_ADMIN_PASSWORD}
       - GF_USERS_ALLOW_SIGN_UP=false
@@ -180,10 +181,12 @@ services:
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
       - /:/rootfs:ro
+      - ./monitoring/quality:/etc/node-exporter/quality:ro
     command:
       - '--path.procfs=/host/proc'
       - '--path.rootfs=/rootfs'
       - '--path.sysfs=/host/sys'
+      - "--collector.textfile.directory=/etc/node-exporter/quality"
       - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
     networks:
       - rag_net

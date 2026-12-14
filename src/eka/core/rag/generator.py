@@ -4,40 +4,50 @@ import logging
 import queue
 import threading
 from collections.abc import AsyncGenerator
+from contextvars import copy_context
+from time import perf_counter
+from typing import Literal
 
 import requests
 
+from eka import telemetry as tm
 from eka.config import get_settings
 from eka.core.chat_options import chat_options
 from eka.core.rag.retriever import RetrievedChunk, prepare_generation_context
+from eka.prompts import VERSIONS, prompt
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
-ANSWER_PROMPT_VERSION = "answer_v1"
-SYSTEM_PROMPT = """Ты — полезный AI-ассистент для вопросов по корпоративным документам.
-
-ПРАВИЛА:
-1. Используй контекст как источник фактов. Не требуй дословного совпадения: сопоставляй связанные
-   сведения и делай осторожные логические выводы.
-2. Если пользователь просит мнение, оценку или сравнение, дай обоснованный вывод по контексту.
-   Назови критерий оценки и отдели свой вывод от фактов документа.
-3. Если контекст отвечает частично, изложи подтверждаемую часть и укажи, чего не хватает.
-   Не отказывайся от всего ответа из-за неполных данных.
-4. Если в контексте нет ответа на вопрос, ответь ровно: "В документах нет ответа".
-   Не отказывайся из-за неполной формулировки, если контекст содержит подтверждаемый ответ.
-5. Не добавляй неподтверждённые факты и не представляй собственный вывод как факт документа.
-6. Отвечай кратко, структурированно и на языке вопроса."""
+ANSWER_PROMPT_VERSION = VERSIONS["answer"]
+SYSTEM_PROMPT = prompt("answer")
 
 _SENTINEL = object()  # маркер конца стрима
 
 
 class LLMProviderError(RuntimeError):
-    """Ошибка ответа или соединения с провайдером LLM."""
+    """Provider error classified independently of the response text."""
+
+    kind = "invalid_response"
+
+    @classmethod
+    def http(cls, status_code: int):
+        error = cls(f"LLM provider returned HTTP {status_code}")
+        if status_code == 429:
+            error.kind = "rate_limit"
+        elif status_code >= 500:
+            error.kind = "http_5xx"
+        elif status_code >= 400:
+            error.kind = "http_4xx"
+        return error
+
+
+class LLMConnectionError(LLMProviderError):
+    kind = "network"
 
 
 class LLMProviderTimeoutError(LLMProviderError):
-    """Провайдер LLM не ответил вовремя."""
+    kind = "timeout"
 
 
 class OpenAIGenerator:
@@ -49,12 +59,6 @@ class OpenAIGenerator:
 
         if settings.LLM_PROVIDER != "ollama" and not self.api_key:
             raise ValueError("OPENAI_API_KEY не задан")
-
-        logger.info(
-            "LLM Generator initialized: model=%s, base_url=%s",
-            self.model,
-            self.base_url,
-        )
 
     def _get_headers(self) -> dict:
         headers = {
@@ -116,7 +120,14 @@ class OpenAIGenerator:
     def _sync_generate(self, query: str, chunks: list[RetrievedChunk]) -> str:
         return self._sync_complete(self._build_payload(query, chunks, stream=False))
 
-    async def complete(self, system: str, prompt: str, *, json_mode: bool = False) -> str:
+    async def complete(
+        self,
+        system: str,
+        prompt: str,
+        *,
+        json_mode: bool = False,
+        step: Literal["router", "grade", "rewrite"] = "grade",
+    ) -> str:
         """Run an agent instruction through the configured chat provider."""
         payload = {
             "model": self.model,
@@ -132,9 +143,13 @@ class OpenAIGenerator:
             or self.model == "nvidia/nemotron-3.5-super-vl:free"
         )
         payload.update(chat_options(self.base_url, 0, json_mode=use_json))
-        return await asyncio.to_thread(self._sync_complete, payload)
+        return await asyncio.to_thread(self._sync_complete, payload, step)
 
-    def _sync_complete(self, payload: dict) -> str:
+    def _sync_complete(self, payload: dict, step: str = "answer") -> str:
+        with tm.llm_call(step) as call:
+            return self._request(payload, call)
+
+    def _request(self, payload, call):
         try:
             response = requests.post(
                 url=f"{self.base_url}/chat/completions",
@@ -145,13 +160,13 @@ class OpenAIGenerator:
         except requests.Timeout as exc:
             logger.warning("LLM provider request timed out (%s)", type(exc).__name__)
             raise LLMProviderTimeoutError("LLM provider request timed out") from exc
-        except requests.RequestException as exc:
-            logger.exception("LLM provider request failed")
-            raise LLMProviderError("LLM provider request failed") from exc
+        except requests.RequestException:
+            logger.error("LLM connection error")
+            raise LLMConnectionError("LLM provider request failed") from None
 
         if response.status_code != 200:
-            logger.error("LLM error %s: %s", response.status_code, response.text[:300])
-            raise LLMProviderError(f"LLM provider returned HTTP {response.status_code}")
+            logger.error("LLM HTTP %s", response.status_code)
+            raise LLMProviderError.http(response.status_code)
 
         try:
             result = response.json()
@@ -160,6 +175,7 @@ class OpenAIGenerator:
 
         if not isinstance(result, dict):
             raise LLMProviderError("LLM provider returned an invalid response")
+        call["usage"] = result.get("usage")
         choices = result.get("choices", [])
         if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
             raise LLMProviderError("LLM provider returned no valid choices")
@@ -172,14 +188,7 @@ class OpenAIGenerator:
         if isinstance(content, str) and content.strip():
             return content
 
-        finish_reason = choice.get("finish_reason", "unknown")
-        logger.error(
-            "LLM returned empty content: model=%s finish_reason=%s message_fields=%s",
-            self.model,
-            finish_reason,
-            sorted(message.keys()),
-        )
-        raise LLMProviderError(f"LLM returned empty content (finish_reason={finish_reason})")
+        raise LLMProviderError("LLM returned empty content")
 
     async def generate(self, query: str, chunks: list[RetrievedChunk]) -> str:
         if not chunks:
@@ -198,20 +207,37 @@ class OpenAIGenerator:
         Читает SSE-ответ и кладёт каждый токен в очередь по мере поступления.
         В конце кладёт _SENTINEL — сигнал что стрим завершён.
         """
-        response = None
+        try:
+            with tm.llm_call("answer") as call:
+                try:
+                    self._read_stream(query, chunks, token_queue, call)
+                except requests.Timeout as exc:
+                    logger.warning("LLM provider stream timed out (%s)", type(exc).__name__)
+                    raise LLMProviderTimeoutError("LLM provider stream timed out") from None
+                except requests.RequestException:
+                    raise LLMConnectionError("LLM provider stream request failed") from None
+        except LLMProviderError as exc:
+            token_queue.put(exc)
+        except Exception:
+            token_queue.put(LLMProviderError("LLM provider stream processing failed"))
+        finally:
+            token_queue.put(_SENTINEL)
+
+    def _read_stream(self, query, chunks, token_queue, call):
+        started = perf_counter()
         received_done = False
         received_content = False
+        response = requests.post(
+            url=f"{self.base_url}/chat/completions",
+            headers=self._get_headers(),
+            data=json.dumps(self._build_payload(query, chunks, stream=True)),
+            stream=True,
+            timeout=settings.LLM_TIMEOUT_SECONDS,
+        )
         try:
-            response = requests.post(
-                url=f"{self.base_url}/chat/completions",
-                headers=self._get_headers(),
-                data=json.dumps(self._build_payload(query, chunks, stream=True)),
-                stream=True,
-                timeout=settings.LLM_TIMEOUT_SECONDS,
-            )
             if response.status_code != 200:
-                logger.error("LLM stream error %s: %s", response.status_code, response.text[:300])
-                raise LLMProviderError(f"LLM provider returned HTTP {response.status_code}")
+                logger.error("LLM stream HTTP %s", response.status_code)
+                raise LLMProviderError.http(response.status_code)
 
             for line in response.iter_lines():
                 if not line:
@@ -239,6 +265,11 @@ class OpenAIGenerator:
                 if not isinstance(chunk_data, dict) or "error" in chunk_data:
                     raise LLMProviderError("LLM provider sent an invalid SSE event")
 
+                if isinstance(chunk_data.get("usage"), dict):
+                    # Some providers split cumulative usage across SSE events.
+                    call["usage"] = {**(call["usage"] or {}), **chunk_data["usage"]}
+                    if "choices" not in chunk_data:
+                        continue
                 choices = chunk_data.get("choices")
                 if not isinstance(choices, list):
                     raise LLMProviderError("LLM provider sent an invalid SSE choices field")
@@ -257,6 +288,8 @@ class OpenAIGenerator:
                 if not isinstance(content, str):
                     raise LLMProviderError("LLM provider sent non-text SSE content")
                 if content:
+                    if not received_content:
+                        tm.TTFT.observe(perf_counter() - started)
                     token_queue.put(content)
                     received_content = True
 
@@ -264,22 +297,8 @@ class OpenAIGenerator:
                 raise LLMProviderError("LLM provider SSE stream ended before [DONE]")
             if not received_content:
                 raise LLMProviderError("LLM provider SSE stream contained no answer")
-        except requests.Timeout as exc:
-            logger.warning("LLM provider stream timed out (%s)", type(exc).__name__)
-            token_queue.put(LLMProviderTimeoutError("LLM provider stream timed out"))
-        except requests.RequestException:
-            logger.exception("LLM provider stream request failed")
-            token_queue.put(LLMProviderError("LLM provider stream request failed"))
-        except LLMProviderError as exc:
-            logger.error("LLM stream failed: %s", exc)
-            token_queue.put(exc)
-        except Exception:
-            logger.exception("Unexpected LLM stream failure")
-            token_queue.put(LLMProviderError("LLM provider stream processing failed"))
         finally:
-            if response is not None:
-                response.close()
-            token_queue.put(_SENTINEL)  # всегда сигнализируем конец
+            response.close()
 
     async def generate_stream(
         self, query: str, chunks: list[RetrievedChunk]
@@ -292,8 +311,8 @@ class OpenAIGenerator:
 
         # Запускаем блокирующий стрим в отдельном потоке
         thread = threading.Thread(
-            target=self._stream_into_queue,
-            args=(query, chunks, token_queue),
+            target=copy_context().run,
+            args=(self._stream_into_queue, query, chunks, token_queue),
             daemon=True,
         )
         thread.start()

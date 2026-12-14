@@ -6,7 +6,8 @@ from eka.config import settings
 
 engine = create_async_engine(
     str(settings.postgres_async_url),
-    echo=settings.DEBUG,
+    echo=False,
+    hide_parameters=True,
     pool_size=20,  # Сколько постоянных соединений держать открытыми
     max_overflow=10,  # Сколько дополнительных соединений можно открыть при пиках
     pool_timeout=30,  # Сколько секунд ждать свободного соединения из пула
@@ -20,6 +21,6 @@ AsyncSessionLocal = async_sessionmaker(
     expire_on_commit=False,  # Отключаем detached-state баги для асинхронности
 )
 
-sync_engine = create_engine(settings.postgres_sync_url)
+sync_engine = create_engine(settings.postgres_sync_url, hide_parameters=True)
 
 SyncSessionLocal = sessionmaker(bind=sync_engine, expire_on_commit=False)

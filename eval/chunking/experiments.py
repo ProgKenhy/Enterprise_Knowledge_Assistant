@@ -25,6 +25,7 @@ from eka.core.indexing.pipeline import IndexingPipeline  # noqa: E402
 from eka.core.indexing.vector_store import close_qdrant, init_qdrant  # noqa: E402
 from eka.core.rag.generator import ANSWER_PROMPT_VERSION, OpenAIGenerator  # noqa: E402
 from eka.core.rag.retriever import HybridRetriever  # noqa: E402
+from eka.prompts import VERSIONS  # noqa: E402
 from eval.answers.generate import read_jsonl as read_dataset  # noqa: E402
 from eval.answers.generate import run as run_generation  # noqa: E402
 from eval.answers.judge import judge_one  # noqa: E402
@@ -301,6 +302,7 @@ async def run_experiments(args: argparse.Namespace) -> dict[str, Any]:
                     "split": args.split,
                     "mode": "hybrid",
                     "prompt_version": ANSWER_PROMPT_VERSION,
+                    "judge_prompt_version": VERSIONS["judge"],
                     "answer_model": generator.model if generator is not None else None,
                     "answer_max_tokens": settings.LLM_MAX_TOKENS,
                     "judge_model": judge_model,

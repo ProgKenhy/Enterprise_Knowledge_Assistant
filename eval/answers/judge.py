@@ -17,17 +17,10 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "src"))
 
 from eka.core.chat_options import chat_options  # noqa: E402
+from eka.prompts import VERSIONS, prompt  # noqa: E402
 from eval.env import load_eval_env  # noqa: E402
 
-JUDGE_PROMPT = """Ты проверяешь ответ RAG-системы.
-Контекст: {context}
-Вопрос: {question}
-Ответ: {answer}
-Эталон: {reference}
-
-Верни только JSON: {{"faithful": true/false, "unsupported_claims": ["..."], "correct": 0|1|2}}
-faithful = true, если каждое утверждение ответа подтверждается контекстом.
-correct: 2 = совпадает с эталоном по смыслу, 1 = частично, 0 = неверно."""
+JUDGE_PROMPT = prompt("judge")
 REFUSAL = "В документах нет ответа"
 
 
@@ -109,7 +102,7 @@ def judge_one(
         except requests.JSONDecodeError as exc:
             raise ValueError(
                 f"Judge API returned invalid HTTP JSON for {record['id']} "
-                f"(status={response.status_code}): {response.text[:300]!r}"
+                f"(status={response.status_code})"
             ) from exc
         content = data["choices"][0]["message"]["content"]
         try:
@@ -118,10 +111,7 @@ def judge_one(
         except json.JSONDecodeError as exc:
             last_error = exc
     if judgment is None:
-        raise ValueError(
-            f"Judge returned invalid JSON for {record['id']}: {last_error}; "
-            f"content={content[:300]!r}"
-        )
+        raise ValueError(f"Judge returned invalid JSON for {record['id']}: {last_error}")
     if not isinstance(judgment.get("faithful"), bool):
         raise ValueError("Judge faithful must be boolean")
     if judgment.get("correct") not in (0, 1, 2):
@@ -196,6 +186,7 @@ def main() -> int:
         **metadata,
         "judged_at": dt.datetime.now(dt.UTC).isoformat(),
         "judge_model": model,
+        "judge_prompt_version": VERSIONS["judge"],
         "judge_temperature": chat_options(base_url, 0).get("temperature"),
     }
     metrics = summarize(judged)

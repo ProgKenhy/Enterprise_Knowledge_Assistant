@@ -21,16 +21,10 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "src"))
 
 from eka.core.chat_options import chat_options  # noqa: E402
+from eka.prompts import VERSIONS, prompt  # noqa: E402
 from eval.env import load_eval_env  # noqa: E402
 
-PROMPT = """Ты составляешь тест для RAG-системы. Ниже фрагмент документа.
-Придумай ОДИН вопрос, на который можно ответить только по этому фрагменту.
-Не копируй слова из текста в вопрос: перефразируй, как спросил бы обычный человек.
-Выбери одно предложение из пронумерованного списка как evidence.
-Верни только JSON: {"question": "...", "evidence_sentence": 1, "reference_answer": "..."}
-
-Предложения фрагмента:
-{sentences}"""
+PROMPT = prompt("candidate")
 SOURCE_TYPES = {
     ".pdf": "pdf",
     ".docx": "docx",
@@ -374,6 +368,7 @@ def main() -> int:
             candidate_ids.add(candidate_id)
             record = {
                 "candidate_id": candidate_id,
+                "prompt_version": VERSIONS["candidate"],
                 **candidate,
                 "source": source,
                 "child_index": child_index,

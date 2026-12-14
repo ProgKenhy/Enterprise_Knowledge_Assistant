@@ -14,14 +14,29 @@ scrape_configs:
     docker_sd_configs:
       - host: unix:///var/run/docker.sock
         refresh_interval: 5s
+        filters:
+          - name: name
+            values: ["^/rag_"]
 
     relabel_configs:
       - source_labels: ['__meta_docker_container_name']
-        regex: '/(.*)'
+        regex: '/(rag_.*)'
+        action: keep
+      - source_labels: ['__meta_docker_container_name']
+        regex: '/(rag_.*)'
         target_label: container
 
       - source_labels: ['__meta_docker_container_log_stream']
         target_label: stream
 
     pipeline_stages:
-      - docker: {}
+      # Docker discovery already returns decoded log lines.
+      - drop:
+          older_than: 55m
+          drop_counter_reason: outside_loki_window
+      - replace:
+          expression: '(?i)[?]([^ ]+) HTTP/'
+          replace: '[redacted]'
+      - replace:
+          expression: '(?i)(sk-[a-z0-9_-]{12,}|sh_live_[a-z0-9_-]+|bearer [a-z0-9._-]+)'
+          replace: '[redacted]'

@@ -1,18 +1,14 @@
-import logging
 from collections.abc import AsyncGenerator
 from functools import cached_property
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from eka.config import get_settings
+from eka import telemetry as tm
 from eka.core.rag.generator import OpenAIGenerator
 from eka.core.rag.retriever import HybridRetriever, RetrievedChunk
 
 if TYPE_CHECKING:
     from eka.agent.tools import ToolContext
-
-logger = logging.getLogger(__name__)
-settings = get_settings()
 
 
 class RAGQueryPipeline:
@@ -27,7 +23,11 @@ class RAGQueryPipeline:
 
     async def search(self, query: str, tenant_id: UUID) -> list[RetrievedChunk]:
         """Гибридный поиск. Возвращает топ чанков."""
-        return await self.retriever.retrieve(query, tenant_id)
+        with tm.stage("retrieve", tm.RETRIEVAL) as fields:
+            chunks = await self.retriever.retrieve(query, tenant_id)
+            tm.CHUNKS.observe(len(chunks))
+            fields["chunks"] = len(chunks)
+            return chunks
 
     @cached_property
     def agent_graph(self):
@@ -43,9 +43,17 @@ class RAGQueryPipeline:
             if tenant_id != context.user.tenant_id:
                 raise ValueError("Invalid tenant")
             inputs["user_id"] = str(context.user.id)
-        return await self.agent_graph.ainvoke(
+        result = await self.agent_graph.ainvoke(
             inputs, context=context, interrupt_before=["generate"] if stream else None
         )
+
+        trace = tm.current.get()
+        if trace:
+            if result.get("timed_out"):
+                trace.outcome = "timeout"
+            elif result.get("action") in ("answer", "list_documents", "delete_document"):
+                trace.outcome = "tool"
+        return result
 
     async def chat(
         self,
@@ -60,7 +68,6 @@ class RAGQueryPipeline:
             result = await self._run_agent(query, tenant_id, context, stream=False)
             return result["answer"]
         chunks = await self.search(query, tenant_id)
-        logger.info("RAG retrieval returned %d chunks for tenant %s", len(chunks), tenant_id)
         return await self.generator.generate(query, chunks)
 
     async def chat_stream(

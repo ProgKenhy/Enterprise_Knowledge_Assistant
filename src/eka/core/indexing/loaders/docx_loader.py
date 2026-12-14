@@ -35,7 +35,7 @@ class DOCXLoader:
         try:
             doc = DocxDocument(file_path)
         except Exception:
-            logger.exception("Failed to read DOCX %s", file_path)
+            logger.error("Failed to read DOCX")
             raise
 
         blocks: list[str] = []

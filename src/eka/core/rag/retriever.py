@@ -8,7 +8,6 @@ from uuid import UUID
 
 from fastembed import SparseTextEmbedding, TextEmbedding
 from fastembed.rerank.cross_encoder import TextCrossEncoder
-from prometheus_client import Counter
 from qdrant_client import AsyncQdrantClient
 from qdrant_client.models import (
     Condition,
@@ -21,6 +20,7 @@ from qdrant_client.models import (
     SparseVector,
 )
 
+from eka import telemetry as tm
 from eka.config import get_settings
 from eka.core.indexing.vector_store import get_qdrant
 
@@ -29,11 +29,7 @@ settings = get_settings()
 _reranker: TextCrossEncoder | None = None
 _reranker_model_name: str | None = None
 _WORD_PATTERN = re.compile(r"[^\W_]+", re.UNICODE)
-RAG_SEARCH_BRANCH_FAILURES = Counter(
-    "rag_search_branch_failures_total",
-    "Number of failed dense or sparse search branches",
-    ["branch"],
-)
+RAG_SEARCH_BRANCH_FAILURES = tm.BRANCH_ERRORS
 
 
 def _get_reranker(name: str) -> TextCrossEncoder:
@@ -59,11 +55,12 @@ async def rerank(
     def _score() -> list[float]:
         return list(_get_reranker(model).rerank(query, [chunk.text for chunk in chunks]))
 
-    scores = await asyncio.to_thread(_score)
-    if len(scores) != len(chunks):
-        raise RuntimeError(
-            f"Reranker returned {len(scores)} scores for {len(chunks)} candidate chunks"
-        )
+    with tm.stage("rerank", tm.RERANK):
+        scores = await asyncio.to_thread(_score)
+        if len(scores) != len(chunks):
+            raise RuntimeError(
+                f"Reranker returned {len(scores)} scores for {len(chunks)} candidate chunks"
+            )
     order = sorted(range(len(chunks)), key=lambda index: scores[index], reverse=True)
     return [chunks[index] for index in order[:top_n]]
 
@@ -225,7 +222,7 @@ class HybridRetriever:
             )
             return response.points
         except Exception:
-            logger.exception("%s search failed", using.capitalize())
+            logger.error("%s search failed", using.capitalize())
             RAG_SEARCH_BRANCH_FAILURES.labels(using).inc()
             raise
 
@@ -279,7 +276,7 @@ class HybridRetriever:
                 )
                 return r.points
             except Exception as e:
-                logger.exception("Dense search failed")
+                logger.error("Dense search failed")
                 RAG_SEARCH_BRANCH_FAILURES.labels("dense").inc()
                 return e
 
@@ -295,7 +292,7 @@ class HybridRetriever:
                 )
                 return r.points
             except Exception as e:
-                logger.exception("Sparse search failed")
+                logger.error("Sparse search failed")
                 RAG_SEARCH_BRANCH_FAILURES.labels("sparse").inc()
                 return e
 

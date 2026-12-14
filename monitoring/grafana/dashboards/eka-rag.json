@@ -1,0 +1,1408 @@
+{
+  "uid": "eka-rag",
+  "title": "EKA · Чат, поиск и качество",
+  "schemaVersion": 39,
+  "version": 1,
+  "timezone": "browser",
+  "refresh": "15s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "tags": [
+    "EKA"
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "За выбранное время · результаты обработки, включая SSE",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 2,
+      "title": "Запросы чата",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(eka_chat_seconds_count[$__range]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Нет данных",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "Отказы",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(eka_chat_seconds_count{outcome=\"refusal\"}[$__range]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "description": "Отказы по контексту. ",
+      "gridPos": {
+        "x": 6,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Нет данных",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 4,
+      "title": "Повторные поиски",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(eka_rewrites_total[$__range]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "description": "",
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Нет данных",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "Ошибки и таймауты",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(eka_chat_seconds_count{outcome=~\"timeout|error\"}[$__range]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "description": "",
+      "gridPos": {
+        "x": 18,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Нет данных",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "Исходы запросов в минуту",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (outcome) (rate(eka_chat_seconds_count[5m])) * 60",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "{{outcome}}"
+        }
+      ],
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "title": "p95 · чат целиком",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, mode)(rate(eka_chat_seconds_bucket{outcome=~\"answer|refusal\"}[5m])))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "{{mode}}"
+        }
+      ],
+      "description": "Включает поиск и вызовы LLM, без ошибок и инструментов. Оценка по гистограмме за последние 5 минут.",
+      "gridPos": {
+        "x": 12,
+        "y": 5,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "type": "row",
+      "title": "Скорость · успешные шаги",
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 9,
+      "title": "p95 · поиск целиком",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le)(rate(eka_retrieval_seconds_bucket{status=\"ok\"}[5m])))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "Поиск"
+        }
+      ],
+      "description": "p95 · поиск с реранкером. Оценка по гистограмме за последние 5 минут.",
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 8,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 10,
+      "title": "p95 · реранкер",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le)(rate(eka_rerank_seconds_bucket{status=\"ok\"}[5m])))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "Реранкер"
+        }
+      ],
+      "description": "Оценка по гистограмме за последние 5 минут.",
+      "gridPos": {
+        "x": 8,
+        "y": 13,
+        "w": 8,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 11,
+      "title": "p95 · первый текст SSE",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le)(rate(eka_first_token_seconds_bucket[5m])))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "Первый текст"
+        }
+      ],
+      "description": "От запроса генерации к модели до первого непустого фрагмента. Оценка по гистограмме за последние 5 минут.",
+      "gridPos": {
+        "x": 16,
+        "y": 13,
+        "w": 8,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 12,
+      "title": "p95 · генерация ответа",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le)(rate(eka_generation_seconds_bucket{status=\"ok\",step=\"answer\"}[5m])))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "Ответ"
+        }
+      ],
+      "description": "Оценка по гистограмме за последние 5 минут.",
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 8,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 13,
+      "title": "p95 · вызовы агента",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, step)(rate(eka_generation_seconds_bucket{status=\"ok\",step!=\"answer\"}[5m])))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "{{step}}"
+        }
+      ],
+      "description": "Оценка по гистограмме за последние 5 минут.",
+      "gridPos": {
+        "x": 8,
+        "y": 20,
+        "w": 8,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 39,
+      "title": "Скорость · токенов/с",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(eka_answer_tokens_per_second_sum[5m])) / sum(rate(eka_answer_tokens_per_second_count[5m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "Токенов/с"
+        }
+      ],
+      "description": "Среднее за 5 минут по успешным генерациям с completion_tokens. Включает сеть и ожидание модели.",
+      "gridPos": {
+        "x": 16,
+        "y": 20,
+        "w": 8,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 14,
+      "type": "row",
+      "title": "Ошибки · события за последние 5 минут",
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 15,
+      "title": "Ошибки LLM",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(type)(increase(eka_llm_errors_total[5m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "{{type}}"
+        }
+      ],
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 8,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Нет данных",
+          "min": 0,
+          "custom": {
+            "axisSoftMax": 1
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 16,
+      "title": "Сбои веток Qdrant",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(branch)(increase(eka_search_branch_errors_total[5m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "{{branch}}"
+        }
+      ],
+      "description": "",
+      "gridPos": {
+        "x": 8,
+        "y": 28,
+        "w": 8,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Нет данных",
+          "min": 0,
+          "custom": {
+            "axisSoftMax": 1
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 17,
+      "title": "Сбои этапов",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(eka_retrieval_seconds_count{status=\"error\"}[5m]))",
+          "legendFormat": "retrieval",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "sum(increase(eka_rerank_seconds_count{status=\"error\"}[5m]))",
+          "legendFormat": "rerank",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          }
+        },
+        {
+          "refId": "C",
+          "expr": "sum(increase(eka_generation_seconds_count{status=\"error\"}[5m]))",
+          "legendFormat": "generation",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          }
+        }
+      ],
+      "description": "",
+      "gridPos": {
+        "x": 16,
+        "y": 28,
+        "w": 8,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Нет данных",
+          "min": 0,
+          "custom": {
+            "axisSoftMax": 1
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 18,
+      "type": "row",
+      "title": "Поведение поиска · без эталонных ответов",
+      "gridPos": {
+        "x": 0,
+        "y": 35,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 19,
+      "title": "Среднее число фрагментов",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(eka_chunks_found_sum[5m])) / sum(rate(eka_chunks_found_count[5m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "Фрагменты"
+        }
+      ],
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 8,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 20,
+      "title": "Оценки контекста за 5 минут",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(result)(increase(eka_grades_total[5m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "{{result}}"
+        }
+      ],
+      "description": "",
+      "gridPos": {
+        "x": 8,
+        "y": 36,
+        "w": 8,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Нет данных",
+          "min": 0,
+          "custom": {
+            "axisSoftMax": 1
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 21,
+      "title": "Пустой поиск",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(eka_chunks_found_bucket{le=\"0.0\"}[5m])) / sum(rate(eka_chunks_found_count[5m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "Доля"
+        }
+      ],
+      "description": "",
+      "gridPos": {
+        "x": 16,
+        "y": 36,
+        "w": 8,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "Нет данных",
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 22,
+      "type": "row",
+      "title": "Расход по usage · пропуски не оцениваются",
+      "gridPos": {
+        "x": 0,
+        "y": 43,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 23,
+      "title": "Токены с запуска API",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(kind)(eka_llm_tokens_total)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "{{kind}}"
+        }
+      ],
+      "description": "total_tokens включает вход и выход. Не складывайте серии.",
+      "gridPos": {
+        "x": 0,
+        "y": 44,
+        "w": 8,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 24,
+      "title": "Списано с запуска API",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(eka_llm_cost_tokens_total) and on() (sum(eka_llm_usage_total{coverage=\"cost\"}) > 0)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "cost_tokens"
+        }
+      ],
+      "description": "Только cost_tokens, без пересчёта в деньги.",
+      "gridPos": {
+        "x": 8,
+        "y": 44,
+        "w": 8,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 25,
+      "title": "Наличие usage",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(coverage)(eka_llm_usage_total)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "{{coverage}}"
+        }
+      ],
+      "description": "missing — нет данных, tokens — только токены, cost — переданы единицы оплаты.",
+      "gridPos": {
+        "x": 16,
+        "y": 44,
+        "w": 8,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 26,
+      "type": "row",
+      "title": "Качество · сохранённые dev-прогоны, не текущий трафик",
+      "gridPos": {
+        "x": 0,
+        "y": 51,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 27,
+      "title": "Поиск · Hit@5",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "eka_eval_score{run=\"retrieval\",metric=\"hit5\"}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "Поиск · Hit@5",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 52,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 28,
+      "title": "Поиск · MRR",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "eka_eval_score{run=\"retrieval\",metric=\"mrr\"}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "Поиск · MRR",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "description": "",
+      "gridPos": {
+        "x": 6,
+        "y": 52,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 29,
+      "title": "Faithfulness",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "eka_eval_score{run=\"judged\",metric=\"faithful_rate\"}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "LLM-судья · Faithfulness",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "description": "LLM-судья · Faithfulness. Историческая оценка Gemma через GPT-4o-mini. Отдельный прогон, не сравнение режимов на Shupp.",
+      "gridPos": {
+        "x": 12,
+        "y": 52,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 30,
+      "title": "Correct из 2",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "eka_eval_score{run=\"judged\",metric=\"average_correct\"}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "LLM-судья · Correct из 2",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "description": "LLM-судья · Correct из 2. Историческая оценка Gemma через GPT-4o-mini. Отдельный прогон, не сравнение режимов на Shupp.",
+      "gridPos": {
+        "x": 18,
+        "y": 52,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 31,
+      "title": "Верно · RAG",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "eka_eval_score{run=\"rag\",metric=\"full_rate\"}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "Верно · обычный RAG",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "description": "Сравнение на Shupp, 42 вопроса, 2 разрешённых повтора. Верные отказы включены.",
+      "gridPos": {
+        "x": 0,
+        "y": 56,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 32,
+      "title": "Верно · агент",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "eka_eval_score{run=\"agent\",metric=\"full_rate\"}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "Верно · агент",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "description": "Сравнение на Shupp, 42 вопроса, 2 разрешённых повтора. Верные отказы включены.",
+      "gridPos": {
+        "x": 6,
+        "y": 56,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 33,
+      "title": "Вопросов",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "eka_eval_score{run=\"agent\",metric=\"n\"}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "Вопросов в сравнении",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "description": "Вопросов в сравнении. ",
+      "gridPos": {
+        "x": 12,
+        "y": 56,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 34,
+      "title": "Лимит повторов",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "eka_eval_score{run=\"agent\",metric=\"max_attempts\"}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "Лимит повторов в замере",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "description": "Лимит повторов в замере. Для сохранённого эксперимента использовалось 2 повтора. Текущий лимит в коде — 1.",
+      "gridPos": {
+        "x": 18,
+        "y": 56,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 35,
+      "type": "row",
+      "title": "Инфраструктура",
+      "gridPos": {
+        "x": 0,
+        "y": 60,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 36,
+      "title": "Цели Prometheus",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "{{job}}"
+        }
+      ],
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 61,
+        "w": 8,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 37,
+      "title": "CPU хоста",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1 - avg(rate(node_cpu_seconds_total{mode=\"idle\"}[5m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "CPU"
+        }
+      ],
+      "description": "",
+      "gridPos": {
+        "x": 8,
+        "y": 61,
+        "w": 8,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 38,
+      "title": "Память хоста",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "eka-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "eka-prometheus"
+          },
+          "legendFormat": "RAM"
+        }
+      ],
+      "description": "",
+      "gridPos": {
+        "x": 16,
+        "y": 61,
+        "w": 8,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "Нет данных"
+        },
+        "overrides": []
+      },
+      "options": {}
+    }
+  ],
+  "links": [
+    {
+      "type": "link",
+      "title": "Логи и трассировка",
+      "url": "/d/eka-logs",
+      "keepTime": true
+    }
+  ]
+}

@@ -60,7 +60,7 @@ class HTMLLoader:
             return text.strip(), title
 
         except Exception:
-            logger.exception("Failed to process HTML %s", file_path)
+            logger.error("Failed to process HTML")
             raise
 
 

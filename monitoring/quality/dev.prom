@@ -1,0 +1,17 @@
+# HELP eka_eval_score Offline dev snapshot
+# TYPE eka_eval_score gauge
+eka_eval_score{metric="hit5",run="retrieval"} 0.8857142857142857
+eka_eval_score{metric="mrr",run="retrieval"} 0.7833333333333333
+eka_eval_score{metric="n",run="retrieval"} 35.0
+eka_eval_score{metric="faithful_rate",run="judged"} 0.9047619047619048
+eka_eval_score{metric="average_correct",run="judged"} 1.8095238095238095
+eka_eval_score{metric="n",run="judged"} 42.0
+eka_eval_score{metric="full_rate",run="rag"} 0.9047619047619048
+eka_eval_score{metric="n",run="rag"} 42.0
+eka_eval_score{metric="false_refusals",run="rag"} 4.0
+eka_eval_score{metric="p95_s",run="rag"} 49.253097
+eka_eval_score{metric="full_rate",run="agent"} 0.9523809523809523
+eka_eval_score{metric="n",run="agent"} 42.0
+eka_eval_score{metric="false_refusals",run="agent"} 2.0
+eka_eval_score{metric="p95_s",run="agent"} 129.85326
+eka_eval_score{metric="max_attempts",run="agent"} 2.0
